@@ -1,5 +1,5 @@
+import { useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useMutation, useQuery } from '@tanstack/react-query';
 import { CheckCircle2, ChevronRight, ClipboardList, Dumbbell, Play } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -7,77 +7,87 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { EmptyState, PageHeader, Skeleton } from '@/components/ui/feedback';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs-switch';
 import { useAuth } from '@/features/auth/AuthContext';
-import { supabase } from '@/lib/supabase';
 import { formatDuration, formatRepRange, formatVolume, formatWeight } from '@/lib/units';
 import { WEEKDAY_NAMES } from '@/lib/utils';
-import type { PlanAssignment, PlanDay, WorkoutSession } from '@/types/database';
+import {
+  usePlanAssignmentsStore,
+  useWorkoutPlansStore,
+  useWorkoutSessionsStore,
+} from '@/stores';
+import type { PlanDay } from '@/types/database';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+
+const EMPTY_IDS: string[] = [];
+const EMPTY_DAYS: PlanDay[] = [];
 
 export function ClientWorkoutsPage() {
   const { profile } = useAuth();
   const navigate = useNavigate();
   const unit = profile?.preferred_unit ?? 'lb';
+  const clientId = profile?.id ?? null;
 
-  const planQuery = useQuery({
-    queryKey: ['client-active-plans', profile?.id],
-    enabled: Boolean(profile?.id),
-    queryFn: async () => {
-      const { data: assignments, error } = await supabase
-        .from('plan_assignments')
-        .select('*, workout_plans(*), plan_versions(*)')
-        .eq('client_id', profile!.id)
-        .eq('status', 'active')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
+  const assignmentIds = usePlanAssignmentsStore((s) =>
+    clientId ? (s.idsByClientId[clientId] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const assignmentsById = usePlanAssignmentsStore((s) => s.byId);
+  const plansLoading = usePlanAssignmentsStore((s) => s.loading);
+  const fetchAssignmentsByClient = usePlanAssignmentsStore((s) => s.fetchByClient);
 
-      const typed = (assignments ?? []) as PlanAssignment[];
-      const withDays = await Promise.all(
-        typed.map(async (a) => {
-          const { data: days } = await supabase
-            .from('plan_days')
-            .select('*, plan_exercises(*, exercise:exercises(*))')
-            .eq('plan_version_id', a.plan_version_id)
-            .order('week_number')
-            .order('day_order');
-          return { assignment: a, days: (days ?? []) as PlanDay[] };
-        })
-      );
-      return withDays;
-    },
-  });
+  const daysByVersionId = useWorkoutPlansStore((s) => s.daysByVersionId);
 
-  const historyQuery = useQuery({
-    queryKey: ['client-workout-history', profile?.id],
-    enabled: Boolean(profile?.id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('workout_sessions')
-        .select('*, workout_sets(id, is_pr)')
-        .eq('client_id', profile!.id)
-        .order('created_at', { ascending: false })
-        .limit(40);
-      if (error) throw error;
-      return (data ?? []) as Array<WorkoutSession & { workout_sets?: Array<{ id: string; is_pr: boolean }> }>;
-    },
-  });
+  const historyKey = clientId ? `client-history:${clientId}` : '';
+  const historyIds = useWorkoutSessionsStore((s) =>
+    historyKey ? (s.idsByQueryKey[historyKey] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const sessionsById = useWorkoutSessionsStore((s) => s.byId);
+  const historyLoading = useWorkoutSessionsStore((s) => s.loading);
+  const startingSession = useWorkoutSessionsStore((s) => s.saving);
+  const fetchSessionsByClient = useWorkoutSessionsStore((s) => s.fetchByClient);
+  const startWorkoutSession = useWorkoutSessionsStore((s) => s.startWorkoutSession);
 
-  const startMutation = useMutation({
-    mutationFn: async ({ assignmentId, dayId }: { assignmentId: string; dayId: string }) => {
-      const { data, error } = await supabase.rpc('start_workout_session', {
-        p_plan_assignment_id: assignmentId,
-        p_plan_day_id: dayId,
-        p_scheduled_date: format(new Date(), 'yyyy-MM-dd'),
+  useEffect(() => {
+    if (!clientId) return;
+    fetchAssignmentsByClient(clientId, { includeDays: true }).catch(() => {});
+    fetchSessionsByClient(clientId, {
+      queryKey: `client-history:${clientId}`,
+      includePrSets: true,
+      limit: 40,
+    }).catch(() => {});
+  }, [clientId, fetchAssignmentsByClient, fetchSessionsByClient]);
+
+  const activePlansWithDays = useMemo(
+    () =>
+      assignmentIds
+        .map((id) => assignmentsById[id])
+        .filter((a) => Boolean(a) && a.status === 'active')
+        .map((assignment) => ({
+          assignment,
+          days: daysByVersionId[assignment.plan_version_id] ?? EMPTY_DAYS,
+        })),
+    [assignmentIds, assignmentsById, daysByVersionId]
+  );
+
+  const historySessions = useMemo(
+    () => historyIds.map((id) => sessionsById[id]).filter((s) => Boolean(s)),
+    [historyIds, sessionsById]
+  );
+
+  const handleStart = async (assignmentId: string, dayId: string) => {
+    try {
+      const sessionId = await startWorkoutSession({
+        plan_assignment_id: assignmentId,
+        plan_day_id: dayId,
+        scheduled_date: format(new Date(), 'yyyy-MM-dd'),
       });
-      if (error) throw error;
-      return data as string;
-    },
-    onSuccess: (sessionId) => navigate(`/client/workouts/log/${sessionId}`),
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Unable to start workout'),
-  });
+      navigate(`/client/workouts/log/${sessionId}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Unable to start workout');
+    }
+  };
 
-  const inProgressSessions = (historyQuery.data ?? []).filter((s) => s.status === 'in_progress');
-  const completedSessions = (historyQuery.data ?? []).filter((s) => s.status === 'completed');
+  const inProgressSessions = historySessions.filter((s) => s.status === 'in_progress');
+  const completedSessions = historySessions.filter((s) => s.status === 'completed');
 
   return (
     <div className="space-y-5">
@@ -112,16 +122,16 @@ export function ClientWorkoutsPage() {
         </TabsList>
 
         <TabsContent value="plan" className="space-y-5">
-          {planQuery.isLoading ? (
+          {plansLoading && activePlansWithDays.length === 0 ? (
             <Skeleton className="h-48" />
-          ) : (planQuery.data ?? []).length === 0 ? (
+          ) : activePlansWithDays.length === 0 ? (
             <EmptyState
               icon={<ClipboardList className="h-6 w-6" />}
               title="No active workout plan"
               description="Your trainer has not assigned an active plan yet. Check back soon!"
             />
           ) : (
-            planQuery.data!.map(({ assignment, days }) => (
+            activePlansWithDays.map(({ assignment, days }) => (
               <div key={assignment.id} className="space-y-3">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -157,13 +167,8 @@ export function ClientWorkoutsPage() {
                             {!day.is_rest_day && (
                               <Button
                                 size="sm"
-                                disabled={startMutation.isPending}
-                                onClick={() =>
-                                  startMutation.mutate({
-                                    assignmentId: assignment.id,
-                                    dayId: day.id,
-                                  })
-                                }
+                                disabled={startingSession}
+                                onClick={() => handleStart(assignment.id, day.id)}
                               >
                                 <Play className="h-3.5 w-3.5 fill-current" /> Start
                               </Button>
@@ -207,7 +212,7 @@ export function ClientWorkoutsPage() {
         </TabsContent>
 
         <TabsContent value="history" className="space-y-2.5">
-          {historyQuery.isLoading ? (
+          {historyLoading && historySessions.length === 0 ? (
             <Skeleton className="h-36" />
           ) : completedSessions.length === 0 ? (
             <EmptyState

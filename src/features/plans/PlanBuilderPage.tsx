@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   DndContext,
   KeyboardSensor,
@@ -41,17 +40,13 @@ import {
 import { Skeleton } from '@/components/ui/feedback';
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
-import { supabase } from '@/lib/supabase';
 import { displayToKg, kgToDisplay } from '@/lib/units';
 import { WEEKDAY_NAMES } from '@/lib/utils';
-import type {
-  Exercise,
-  PlanDay,
-  PlanScheduleMode,
-  WeightUnit,
-  WorkoutPlan,
-} from '@/types/database';
+import { useExercisesStore, useWorkoutPlansStore } from '@/stores';
+import type { Exercise, PlanScheduleMode, WeightUnit } from '@/types/database';
 import { toast } from 'sonner';
+
+const EMPTY_DAYS: never[] = [];
 
 interface DraftExercise {
   localId: string;
@@ -319,8 +314,28 @@ export function PlanBuilderPage() {
   const isNew = !planId || planId === 'new';
   const { profile } = useAuth();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const unit = profile?.preferred_unit ?? 'lb';
+
+  const exercises = useExercisesStore((s) => s.items);
+  const fetchExercises = useExercisesStore((s) => s.fetchExercises);
+
+  const storedPlan = useWorkoutPlansStore((s) =>
+    !isNew && planId ? (s.plansById[planId] ?? null) : null
+  );
+  const storedVersion = useWorkoutPlansStore((s) =>
+    storedPlan?.current_version_id
+      ? (s.versionsById[storedPlan.current_version_id] ?? null)
+      : null
+  );
+  const storedDays = useWorkoutPlansStore((s) =>
+    storedPlan?.current_version_id
+      ? (s.daysByVersionId[storedPlan.current_version_id] ?? EMPTY_DAYS)
+      : EMPTY_DAYS
+  );
+  const detailLoading = useWorkoutPlansStore((s) => s.detailLoading);
+  const saving = useWorkoutPlansStore((s) => s.saving);
+  const fetchPlanDetail = useWorkoutPlansStore((s) => s.fetchPlanDetail);
+  const publishPlan = useWorkoutPlansStore((s) => s.publishPlan);
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -343,73 +358,34 @@ export function PlanBuilderPage() {
 
   const [pickerDayId, setPickerDayId] = useState<string | null>(null);
   const [pickerSearch, setPickerSearch] = useState('');
-  const [saving, setSaving] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  const exercisesQuery = useQuery({
-    queryKey: ['exercises-picker', profile?.id],
-    enabled: Boolean(profile?.id),
-    queryFn: async () => {
-      const { data } = await supabase
-        .from('exercises')
-        .select('*')
-        .eq('is_archived', false)
-        .order('name');
-      return (data ?? []) as Exercise[];
-    },
-  });
-
-  const existingPlanQuery = useQuery({
-    queryKey: ['plan-builder', planId],
-    enabled: !isNew && Boolean(planId),
-    queryFn: async () => {
-      const { data: plan, error } = await supabase
-        .from('workout_plans')
-        .select('*')
-        .eq('id', planId!)
-        .single();
-      if (error) throw error;
-
-      const typedPlan = plan as WorkoutPlan;
-      let verNum = 0;
-      let loadedDays: PlanDay[] = [];
-
-      if (typedPlan.current_version_id) {
-        const { data: ver } = await supabase
-          .from('plan_versions')
-          .select('version_number')
-          .eq('id', typedPlan.current_version_id)
-          .single();
-        verNum = ver?.version_number ?? 1;
-
-        const { data: dayRows } = await supabase
-          .from('plan_days')
-          .select('*, plan_exercises(*, exercise:exercises(*))')
-          .eq('plan_version_id', typedPlan.current_version_id)
-          .order('week_number')
-          .order('day_order');
-        loadedDays = (dayRows ?? []) as PlanDay[];
-      }
-
-      return { plan: typedPlan, versionNumber: verNum, days: loadedDays };
-    },
-  });
+  useEffect(() => {
+    if (!profile?.id) return;
+    fetchExercises().catch(() => {});
+  }, [profile?.id, fetchExercises]);
 
   useEffect(() => {
-    if (!existingPlanQuery.data) return;
-    const { plan, versionNumber, days: loadedDays } = existingPlanQuery.data;
-    setName(plan.name);
-    setDescription(plan.description);
-    setDurationWeeks(plan.duration_weeks);
-    setScheduleMode(plan.schedule_mode);
+    if (isNew || !planId) return;
+    fetchPlanDetail(planId).catch(() => {});
+  }, [isNew, planId, fetchPlanDetail]);
+
+  useEffect(() => {
+    if (isNew || !storedPlan) return;
+    const versionNumber =
+      storedVersion?.version_number ?? storedPlan.current_version?.version_number ?? 1;
+    setName(storedPlan.name);
+    setDescription(storedPlan.description);
+    setDurationWeeks(storedPlan.duration_weeks);
+    setScheduleMode(storedPlan.schedule_mode);
     setCurrentVersionNumber(versionNumber);
-    if (loadedDays.length > 0) {
+    if (storedDays.length > 0) {
       setDays(
-        loadedDays.map((d) => ({
+        storedDays.map((d) => ({
           localId: uid(),
           name: d.name,
           week_number: d.week_number,
@@ -443,7 +419,7 @@ export function PlanBuilderPage() {
         }))
       );
     }
-  }, [existingPlanQuery.data, unit]);
+  }, [isNew, storedPlan, storedVersion, storedDays, unit]);
 
   const addDay = () => {
     const nextIdx = days.length + 1;
@@ -510,128 +486,58 @@ export function PlanBuilderPage() {
       return;
     }
 
-    setSaving(true);
     try {
-      let targetPlanId = planId;
+      const { planId: targetPlanId, version } = await publishPlan({
+        planId: isNew ? undefined : planId,
+        trainerId: profile.id,
+        name,
+        description,
+        durationWeeks,
+        scheduleMode,
+        changeNotes,
+        currentVersionNumber,
+        updateActiveAssignments,
+        days: days.map((d) => ({
+          name: d.name,
+          week_number: d.week_number,
+          day_of_week: d.day_of_week,
+          notes: d.notes,
+          is_rest_day: d.is_rest_day,
+          exercises: d.exercises.map((ex) => ({
+            exercise_id: ex.exercise_id,
+            superset_group: ex.superset_group.trim() || null,
+            warmup_sets: ex.warmup_sets,
+            working_sets: ex.working_sets,
+            rep_min: ex.rep_min ? Number(ex.rep_min) : null,
+            rep_max: ex.rep_max ? Number(ex.rep_max) : null,
+            target_weight_kg: ex.target_weight_display
+              ? displayToKg(Number(ex.target_weight_display), unit)
+              : null,
+            target_duration_sec: ex.target_duration_sec ? Number(ex.target_duration_sec) : null,
+            target_distance_m: ex.target_distance_m ? Number(ex.target_distance_m) : null,
+            rest_seconds: ex.rest_seconds,
+            tempo: ex.tempo.trim() || null,
+            notes: ex.notes.trim(),
+          })),
+        })),
+      });
 
-      if (isNew) {
-        const { data: created, error } = await supabase
-          .from('workout_plans')
-          .insert({
-            trainer_id: profile.id,
-            name: name.trim(),
-            description: description.trim(),
-            duration_weeks: durationWeeks,
-            schedule_mode: scheduleMode,
-          })
-          .select()
-          .single();
-        if (error || !created) throw error ?? new Error('Failed to create plan');
-        targetPlanId = created.id;
-      } else {
-        const { error } = await supabase
-          .from('workout_plans')
-          .update({
-            name: name.trim(),
-            description: description.trim(),
-            duration_weeks: durationWeeks,
-            schedule_mode: scheduleMode,
-          })
-          .eq('id', targetPlanId!);
-        if (error) throw error;
-      }
-
-      // Always create a NEW immutable plan_version so completed sessions never mutate!
-      const nextVersionNum = currentVersionNumber + 1;
-      const { data: ver, error: verErr } = await supabase
-        .from('plan_versions')
-        .insert({
-          plan_id: targetPlanId!,
-          version_number: nextVersionNum,
-          change_notes: changeNotes.trim() || (isNew ? 'Initial version' : `Updated to v${nextVersionNum}`),
-          created_by: profile.id,
-        })
-        .select()
-        .single();
-      if (verErr || !ver) throw verErr ?? new Error('Failed to create plan version');
-
-      for (let i = 0; i < days.length; i++) {
-        const d = days[i];
-        const { data: dayRow, error: dayErr } = await supabase
-          .from('plan_days')
-          .insert({
-            plan_version_id: ver.id,
-            week_number: d.week_number,
-            day_of_week: d.day_of_week,
-            day_order: i,
-            name: d.name.trim() || `Day ${i + 1}`,
-            notes: d.notes.trim(),
-            is_rest_day: d.is_rest_day,
-          })
-          .select()
-          .single();
-        if (dayErr || !dayRow) throw dayErr ?? new Error('Failed to save workout day');
-
-        if (!d.is_rest_day && d.exercises.length > 0) {
-          const { error: exErr } = await supabase.from('plan_exercises').insert(
-            d.exercises.map((ex, idx) => ({
-              plan_day_id: dayRow.id,
-              exercise_id: ex.exercise_id,
-              sort_order: idx,
-              superset_group: ex.superset_group.trim() || null,
-              warmup_sets: ex.warmup_sets,
-              working_sets: ex.working_sets,
-              rep_min: ex.rep_min ? Number(ex.rep_min) : null,
-              rep_max: ex.rep_max ? Number(ex.rep_max) : null,
-              target_weight_kg: ex.target_weight_display
-                ? displayToKg(Number(ex.target_weight_display), unit)
-                : null,
-              target_duration_sec: ex.target_duration_sec ? Number(ex.target_duration_sec) : null,
-              target_distance_m: ex.target_distance_m ? Number(ex.target_distance_m) : null,
-              rest_seconds: ex.rest_seconds,
-              tempo: ex.tempo.trim() || null,
-              notes: ex.notes.trim(),
-            }))
-          );
-          if (exErr) throw exErr;
-        }
-      }
-
-      // Point plan to the newly published immutable version
-      await supabase
-        .from('workout_plans')
-        .update({ current_version_id: ver.id })
-        .eq('id', targetPlanId!);
-
-      // Optionally update active client assignments for FUTURE workouts only
-      if (!isNew && updateActiveAssignments) {
-        await supabase
-          .from('plan_assignments')
-          .update({ plan_version_id: ver.id })
-          .eq('plan_id', targetPlanId!)
-          .eq('status', 'active');
-      }
-
-      setCurrentVersionNumber(nextVersionNum);
+      setCurrentVersionNumber(version.version_number);
       setChangeNotes('');
-      queryClient.invalidateQueries({ queryKey: ['trainer-plans'] });
-      queryClient.invalidateQueries({ queryKey: ['plan-builder', targetPlanId] });
       toast.success(
         isNew
           ? 'Workout plan created (v1)'
-          : `Saved immutable version v${nextVersionNum} (past workouts preserved)`
+          : `Saved immutable version v${version.version_number} (past workouts preserved)`
       );
       if (isNew) {
         navigate(`/trainer/plans/${targetPlanId}`, { replace: true });
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to save plan');
-    } finally {
-      setSaving(false);
     }
   };
 
-  if (!isNew && existingPlanQuery.isLoading) {
+  if (!isNew && detailLoading && !storedPlan) {
     return (
       <div className="space-y-4">
         <Skeleton className="h-32" />
@@ -640,7 +546,7 @@ export function PlanBuilderPage() {
     );
   }
 
-  const pickerExercises = (exercisesQuery.data ?? []).filter((ex) => {
+  const pickerExercises = exercises.filter((ex) => {
     const q = pickerSearch.trim().toLowerCase();
     if (!q) return true;
     return (

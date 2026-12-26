@@ -1,13 +1,12 @@
+import { useEffect } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, MessageSquare, Trophy } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { useAuth } from '@/features/auth/AuthContext';
-import { supabase } from '@/lib/supabase';
 import { formatDistance, formatDuration, formatVolume, formatWeight } from '@/lib/units';
-import type { WorkoutSession } from '@/types/database';
+import { useWorkoutSessionsStore } from '@/stores';
 import { format } from 'date-fns';
 
 export function ClientWorkoutDetailPage() {
@@ -15,23 +14,19 @@ export function ClientWorkoutDetailPage() {
   const { profile } = useAuth();
   const unit = profile?.preferred_unit ?? 'lb';
 
-  const query = useQuery({
-    queryKey: ['client-workout-detail', sessionId],
-    enabled: Boolean(sessionId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('workout_sessions')
-        .select(
-          '*, workout_exercises(*, workout_sets(*)), workout_feedback(*, trainer:profiles!workout_feedback_trainer_id_fkey(id, full_name))'
-        )
-        .eq('id', sessionId!)
-        .single();
-      if (error) throw error;
-      return data as WorkoutSession;
-    },
-  });
+  const session = useWorkoutSessionsStore((s) =>
+    sessionId ? (s.byId[sessionId] ?? null) : null
+  );
+  const detailLoading = useWorkoutSessionsStore((s) => s.detailLoading);
+  const error = useWorkoutSessionsStore((s) => s.error);
+  const fetchSessionById = useWorkoutSessionsStore((s) => s.fetchSessionById);
 
-  if (query.isLoading) {
+  useEffect(() => {
+    if (!sessionId) return;
+    fetchSessionById(sessionId, { includeFeedback: true }).catch(() => {});
+  }, [sessionId, fetchSessionById]);
+
+  if (detailLoading && !session) {
     return (
       <div className="space-y-4">
         <Skeleton className="h-28" />
@@ -40,11 +35,16 @@ export function ClientWorkoutDetailPage() {
     );
   }
 
-  if (query.isError || !query.data) {
-    return <ErrorState message={query.error?.message} onRetry={() => query.refetch()} />;
+  if (!session) {
+    return (
+      <ErrorState
+        message={error ?? undefined}
+        onRetry={() => sessionId && fetchSessionById(sessionId, { includeFeedback: true })}
+      />
+    );
   }
 
-  const s = query.data;
+  const s = session;
 
   return (
     <div className="space-y-5">

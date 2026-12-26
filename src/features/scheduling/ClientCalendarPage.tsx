@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Clock, Video, XCircle } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,29 +19,46 @@ import {
   type CalendarEventItem,
   type CalendarViewMode,
 } from '@/features/scheduling/CalendarGrid';
-import { supabase } from '@/lib/supabase';
 import {
   formatDateTimeInTz,
   generateBookableSlots,
   type BookableSlot,
 } from '@/lib/timezone';
+import {
+  useAppointmentsStore,
+  useTrainerAvailabilityStore,
+  useTrainerClientsStore,
+  useWorkoutSessionsStore,
+  type BusyAppointmentWindow,
+} from '@/stores';
 import type {
   Appointment,
   AvailabilityException,
   TrainerAvailability,
-  TrainerBookingSettings,
-  WorkoutSession,
 } from '@/types/database';
 import { addDays, format } from 'date-fns';
 import { toast } from 'sonner';
 
+const EMPTY_IDS: string[] = [];
+const EMPTY_AVAIL: TrainerAvailability[] = [];
+const EMPTY_EXC: AvailabilityException[] = [];
+const EMPTY_BUSY: BusyAppointmentWindow[] = [];
+
+const DEFAULT_BOOKING_SETTINGS = {
+  default_duration_minutes: 60,
+  buffer_minutes: 15,
+  min_notice_hours: 12,
+  max_advance_days: 30,
+};
+
 export function ClientCalendarPage() {
   const { profile } = useAuth();
-  const queryClient = useQueryClient();
   const tz = profile?.timezone ?? 'America/New_York';
+  const clientId = profile?.id ?? null;
 
   const [view, setView] = useState<CalendarViewMode>('week');
   const [anchorDate, setAnchorDate] = useState(new Date());
+  const [initialLoading, setInitialLoading] = useState(true);
 
   // Booking drawer/dialog
   const [bookOpen, setBookOpen] = useState(false);
@@ -54,7 +70,7 @@ export function ClientCalendarPage() {
   const [bookingNotes, setBookingNotes] = useState('');
 
   // Manage existing appointment modal
-  const [activeAppt, setActiveAppt] = useState<Appointment | null>(null);
+  const [activeApptId, setActiveApptId] = useState<string | null>(null);
   const [reschedMode, setReschedMode] = useState(false);
   const [reschedDateStr, setReschedDateStr] = useState(
     format(addDays(new Date(), 2), 'yyyy-MM-dd')
@@ -62,115 +78,135 @@ export function ClientCalendarPage() {
   const [reschedSlot, setReschedSlot] = useState<BookableSlot | null>(null);
   const [cancelReason, setCancelReason] = useState('');
 
-  const calendarQuery = useQuery({
-    queryKey: ['client-calendar', profile?.id],
-    enabled: Boolean(profile?.id),
-    queryFn: async () => {
-      const [apptsRes, workoutsRes, trainersRes] = await Promise.all([
-        supabase
-          .from('appointments')
-          .select('*, trainer:profiles!appointments_trainer_id_fkey(id, full_name, email, avatar_url, timezone)')
-          .eq('client_id', profile!.id)
-          .order('starts_at', { ascending: true }),
-        supabase
-          .from('workout_sessions')
-          .select('id, title, scheduled_date, status')
-          .eq('client_id', profile!.id)
-          .not('scheduled_date', 'is', null)
-          .limit(60),
-        supabase
-          .from('trainer_clients')
-          .select('trainer_id, trainer:profiles!trainer_clients_trainer_id_fkey(id, full_name, timezone)')
-          .eq('client_id', profile!.id)
-          .eq('status', 'active'),
-      ]);
+  // Zustand store selectors
+  const apptQueryKey = clientId ? `client:${clientId}` : '';
+  const apptIds = useAppointmentsStore((s) =>
+    apptQueryKey ? (s.idsByQueryKey[apptQueryKey] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const apptsById = useAppointmentsStore((s) => s.byId);
+  const apptSaving = useAppointmentsStore((s) => s.saving);
+  const busyLoading = useAppointmentsStore((s) => s.busyLoading);
+  const fetchAppointmentsByClient = useAppointmentsStore((s) => s.fetchByClient);
+  const fetchTrainerBusySlots = useAppointmentsStore((s) => s.fetchTrainerBusySlots);
+  const bookAppointment = useAppointmentsStore((s) => s.bookAppointment);
+  const rescheduleAppointment = useAppointmentsStore((s) => s.rescheduleAppointment);
+  const cancelAppointment = useAppointmentsStore((s) => s.cancelAppointment);
 
-      return {
-        appointments: (apptsRes.data ?? []) as Appointment[],
-        workouts: (workoutsRes.data ?? []) as Pick<
-          WorkoutSession,
-          'id' | 'title' | 'scheduled_date' | 'status'
-        >[],
-        trainers: (trainersRes.data ?? []) as unknown as Array<{
-          trainer_id: string;
-          trainer: { id: string; full_name: string; timezone: string };
-        }>,
-      };
-    },
-  });
+  const workoutQueryKey = clientId ? `client-calendar:${clientId}` : '';
+  const workoutIds = useWorkoutSessionsStore((s) =>
+    workoutQueryKey ? (s.idsByQueryKey[workoutQueryKey] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const sessionsById = useWorkoutSessionsStore((s) => s.byId);
+  const fetchSessionsByClient = useWorkoutSessionsStore((s) => s.fetchByClient);
+
+  const trainerRelIds = useTrainerClientsStore((s) =>
+    clientId ? (s.idsByClientId[clientId] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const trainerRelsById = useTrainerClientsStore((s) => s.byId);
+  const fetchTrainersByClient = useTrainerClientsStore((s) => s.fetchByClient);
+
+  const availLoading = useTrainerAvailabilityStore((s) => s.loading);
+  const fetchAllForTrainer = useTrainerAvailabilityStore((s) => s.fetchAllForTrainer);
 
   useEffect(() => {
-    const trainers = calendarQuery.data?.trainers ?? [];
+    if (!clientId) return;
+    let active = true;
+    Promise.all([
+      fetchAppointmentsByClient(clientId),
+      fetchSessionsByClient(clientId, {
+        queryKey: `client-calendar:${clientId}`,
+        scheduledOnly: true,
+        limit: 60,
+      }),
+      fetchTrainersByClient(clientId),
+    ])
+      .catch(() => {})
+      .finally(() => {
+        if (active) setInitialLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [clientId, fetchAppointmentsByClient, fetchSessionsByClient, fetchTrainersByClient]);
+
+  const appointments = useMemo(
+    () => apptIds.map((id) => apptsById[id]).filter((a) => Boolean(a)),
+    [apptIds, apptsById]
+  );
+
+  const workouts = useMemo(
+    () => workoutIds.map((id) => sessionsById[id]).filter((w) => Boolean(w)),
+    [workoutIds, sessionsById]
+  );
+
+  const trainers = useMemo(
+    () =>
+      trainerRelIds
+        .map((id) => trainerRelsById[id])
+        .filter((r) => Boolean(r) && r.status === 'active' && Boolean(r.trainer)),
+    [trainerRelIds, trainerRelsById]
+  );
+
+  const activeAppt = activeApptId ? (apptsById[activeApptId] ?? null) : null;
+
+  useEffect(() => {
     if (!selectedTrainerId && trainers.length > 0) {
       setSelectedTrainerId(trainers[0].trainer_id);
     }
-  }, [calendarQuery.data?.trainers, selectedTrainerId]);
+  }, [trainers, selectedTrainerId]);
 
   const activeTrainerForSlots = reschedMode && activeAppt ? activeAppt.trainer_id : selectedTrainerId;
 
-  const trainerSlotsQuery = useQuery({
-    queryKey: ['trainer-availability-for-client', activeTrainerForSlots],
-    enabled: Boolean(activeTrainerForSlots) && (bookOpen || reschedMode),
-    queryFn: async () => {
-      const [availRes, excRes, settingsRes, busyRes] = await Promise.all([
-        supabase
-          .from('trainer_availability')
-          .select('*')
-          .eq('trainer_id', activeTrainerForSlots)
-          .eq('is_active', true),
-        supabase
-          .from('availability_exceptions')
-          .select('*')
-          .eq('trainer_id', activeTrainerForSlots),
-        supabase
-          .from('trainer_booking_settings')
-          .select('*')
-          .eq('trainer_id', activeTrainerForSlots)
-          .maybeSingle(),
-        supabase
-          .from('appointments')
-          .select('starts_at, ends_at, status')
-          .eq('trainer_id', activeTrainerForSlots)
-          .neq('status', 'cancelled')
-          .gte('ends_at', new Date().toISOString()),
-      ]);
-      return {
-        availability: (availRes.data ?? []) as TrainerAvailability[],
-        exceptions: (excRes.data ?? []) as AvailabilityException[],
-        settings:
-          (settingsRes.data as TrainerBookingSettings | null) ?? {
-            default_duration_minutes: 60,
-            buffer_minutes: 15,
-            min_notice_hours: 12,
-            max_advance_days: 30,
-          },
-        busy: (busyRes.data ?? []) as Pick<Appointment, 'starts_at' | 'ends_at' | 'status'>[],
-      };
-    },
-  });
+  const trainerAvailability = useTrainerAvailabilityStore((s) =>
+    activeTrainerForSlots ? (s.availabilityByTrainerId[activeTrainerForSlots] ?? EMPTY_AVAIL) : EMPTY_AVAIL
+  );
+  const trainerExceptions = useTrainerAvailabilityStore((s) =>
+    activeTrainerForSlots ? (s.exceptionsByTrainerId[activeTrainerForSlots] ?? EMPTY_EXC) : EMPTY_EXC
+  );
+  const trainerSettings = useTrainerAvailabilityStore((s) =>
+    activeTrainerForSlots ? (s.bookingSettingsByTrainerId[activeTrainerForSlots] ?? null) : null
+  );
+  const trainerBusy = useAppointmentsStore((s) =>
+    activeTrainerForSlots ? (s.busyByTrainerId[activeTrainerForSlots] ?? EMPTY_BUSY) : EMPTY_BUSY
+  );
+
+  useEffect(() => {
+    if (!activeTrainerForSlots || (!bookOpen && !reschedMode)) return;
+    fetchAllForTrainer(activeTrainerForSlots, { activeAvailabilityOnly: true }).catch(() => {});
+    fetchTrainerBusySlots(activeTrainerForSlots).catch(() => {});
+  }, [activeTrainerForSlots, bookOpen, reschedMode, fetchAllForTrainer, fetchTrainerBusySlots]);
 
   const activeTrainerTz =
-    calendarQuery.data?.trainers.find((t) => t.trainer_id === activeTrainerForSlots)?.trainer
-      .timezone ?? 'America/New_York';
+    trainers.find((t) => t.trainer_id === activeTrainerForSlots)?.trainer?.timezone ??
+    'America/New_York';
 
   const availableSlots = useMemo(() => {
-    if (!trainerSlotsQuery.data) return [];
+    if (!activeTrainerForSlots) return [];
     return generateBookableSlots({
       dateStr: reschedMode ? reschedDateStr : selectedDateStr,
       trainerTimezone: activeTrainerTz,
       viewerTimezone: tz,
-      availability: trainerSlotsQuery.data.availability,
-      exceptions: trainerSlotsQuery.data.exceptions,
-      existingAppointments: trainerSlotsQuery.data.busy,
-      settings: trainerSlotsQuery.data.settings,
+      availability: trainerAvailability,
+      exceptions: trainerExceptions,
+      existingAppointments: trainerBusy,
+      settings: trainerSettings ?? DEFAULT_BOOKING_SETTINGS,
     });
-  }, [trainerSlotsQuery.data, reschedMode, reschedDateStr, selectedDateStr, activeTrainerTz, tz]);
+  }, [
+    activeTrainerForSlots,
+    trainerAvailability,
+    trainerExceptions,
+    trainerBusy,
+    trainerSettings,
+    reschedMode,
+    reschedDateStr,
+    selectedDateStr,
+    activeTrainerTz,
+    tz,
+  ]);
 
   const calendarEvents = useMemo<CalendarEventItem[]>(() => {
-    const appts = (calendarQuery.data?.appointments ?? []).map((a) =>
-      appointmentToCalendarEvent(a, tz, 'client')
-    );
-    const workouts: CalendarEventItem[] = (calendarQuery.data?.workouts ?? [])
+    const appts = appointments.map((a) => appointmentToCalendarEvent(a, tz, 'client'));
+    const workoutEvents: CalendarEventItem[] = workouts
       .filter((w) => Boolean(w.scheduled_date))
       .map((w) => ({
         id: `wo-${w.id}`,
@@ -180,79 +216,64 @@ export function ClientCalendarPage() {
         dateKey: w.scheduled_date!,
         status: w.status,
       }));
-    return [...appts, ...workouts];
-  }, [calendarQuery.data, tz]);
+    return [...appts, ...workoutEvents];
+  }, [appointments, workouts, tz]);
 
-  const bookMutation = useMutation({
-    mutationFn: async () => {
-      if (!selectedSlot || !selectedTrainerId) return;
-      const { error } = await supabase.rpc('book_appointment', {
-        p_trainer_id: selectedTrainerId,
-        p_client_id: profile!.id,
-        p_starts_at: selectedSlot.startsAtUtc,
-        p_ends_at: selectedSlot.endsAtUtc,
-        p_title: 'Training Session',
-        p_shared_notes: bookingNotes.trim(),
+  const handleBook = async () => {
+    if (!selectedSlot || !selectedTrainerId || !clientId) return;
+    try {
+      await bookAppointment({
+        trainer_id: selectedTrainerId,
+        client_id: clientId,
+        starts_at: selectedSlot.startsAtUtc,
+        ends_at: selectedSlot.endsAtUtc,
+        title: 'Training Session',
+        shared_notes: bookingNotes,
+        refreshScope: 'client',
       });
-      if (error) throw error;
-      supabase.functions.invoke('send-transactional-email').catch(() => {});
-    },
-    onSuccess: () => {
       setBookOpen(false);
       setSelectedSlot(null);
       setBookingNotes('');
-      queryClient.invalidateQueries({ queryKey: ['client-calendar'] });
-      queryClient.invalidateQueries({ queryKey: ['client-home'] });
       toast.success('Session booked! Your trainer has been notified.');
-    },
-    onError: (e) => {
-      queryClient.invalidateQueries({ queryKey: ['trainer-availability-for-client'] });
+    } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Slot is no longer available');
-    },
-  });
+    }
+  };
 
-  const rescheduleMutation = useMutation({
-    mutationFn: async () => {
-      if (!activeAppt || !reschedSlot) return;
-      const { error } = await supabase.rpc('reschedule_appointment', {
-        p_appointment_id: activeAppt.id,
-        p_new_starts_at: reschedSlot.startsAtUtc,
-        p_new_ends_at: reschedSlot.endsAtUtc,
+  const handleReschedule = async () => {
+    if (!activeAppt || !reschedSlot) return;
+    try {
+      await rescheduleAppointment({
+        appointment_id: activeAppt.id,
+        new_starts_at: reschedSlot.startsAtUtc,
+        new_ends_at: reschedSlot.endsAtUtc,
       });
-      if (error) throw error;
-      supabase.functions.invoke('send-transactional-email').catch(() => {});
-    },
-    onSuccess: () => {
-      setActiveAppt(null);
+      setActiveApptId(null);
       setReschedMode(false);
       setReschedSlot(null);
-      queryClient.invalidateQueries({ queryKey: ['client-calendar'] });
       toast.success('Session rescheduled!');
-    },
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Could not reschedule'),
-  });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not reschedule');
+    }
+  };
 
-  const cancelMutation = useMutation({
-    mutationFn: async () => {
-      if (!activeAppt) return;
-      const { error } = await supabase.rpc('cancel_appointment', {
-        p_appointment_id: activeAppt.id,
-        p_reason: cancelReason.trim(),
+  const handleCancel = async () => {
+    if (!activeAppt) return;
+    try {
+      await cancelAppointment({
+        appointment_id: activeAppt.id,
+        reason: cancelReason,
       });
-      if (error) throw error;
-      supabase.functions.invoke('send-transactional-email').catch(() => {});
-    },
-    onSuccess: () => {
-      setActiveAppt(null);
+      setActiveApptId(null);
       setCancelReason('');
-      queryClient.invalidateQueries({ queryKey: ['client-calendar'] });
-      queryClient.invalidateQueries({ queryKey: ['client-home'] });
       toast.success('Appointment cancelled');
-    },
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Cancellation failed'),
-  });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Cancellation failed');
+    }
+  };
 
-  const hasTrainer = (calendarQuery.data?.trainers ?? []).length > 0;
+  const hasTrainer = trainers.length > 0;
+  const slotsLoading = availLoading || busyLoading;
 
   return (
     <div className="space-y-5">
@@ -268,7 +289,7 @@ export function ClientCalendarPage() {
         }
       />
 
-      {calendarQuery.isLoading ? (
+      {initialLoading && appointments.length === 0 && workouts.length === 0 ? (
         <Skeleton className="h-[420px]" />
       ) : (
         <CalendarGrid
@@ -280,7 +301,7 @@ export function ClientCalendarPage() {
           events={calendarEvents}
           onSelectEvent={(ev) => {
             if (ev.kind === 'appointment' && ev.raw) {
-              setActiveAppt(ev.raw as Appointment);
+              setActiveApptId((ev.raw as Appointment).id);
               setReschedMode(false);
               setReschedSlot(null);
             }
@@ -300,7 +321,7 @@ export function ClientCalendarPage() {
           </DialogHeader>
 
           <div className="space-y-4">
-            {(calendarQuery.data?.trainers ?? []).length > 1 && (
+            {trainers.length > 1 && (
               <div className="space-y-1.5">
                 <Label>Trainer</Label>
                 <NativeSelect
@@ -310,9 +331,9 @@ export function ClientCalendarPage() {
                     setSelectedSlot(null);
                   }}
                 >
-                  {calendarQuery.data!.trainers.map((t) => (
+                  {trainers.map((t) => (
                     <option key={t.trainer_id} value={t.trainer_id}>
-                      {t.trainer.full_name}
+                      {t.trainer!.full_name}
                     </option>
                   ))}
                 </NativeSelect>
@@ -335,7 +356,7 @@ export function ClientCalendarPage() {
 
             <div className="space-y-2">
               <Label>Available times</Label>
-              {trainerSlotsQuery.isLoading ? (
+              {slotsLoading && availableSlots.length === 0 ? (
                 <Skeleton className="h-24" />
               ) : availableSlots.length === 0 ? (
                 <EmptyState
@@ -384,10 +405,10 @@ export function ClientCalendarPage() {
               Cancel
             </Button>
             <Button
-              disabled={!selectedSlot || bookMutation.isPending}
-              onClick={() => bookMutation.mutate()}
+              disabled={!selectedSlot || apptSaving}
+              onClick={handleBook}
             >
-              {bookMutation.isPending ? 'Booking...' : 'Confirm Booking'}
+              {apptSaving ? 'Booking...' : 'Confirm Booking'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -398,7 +419,7 @@ export function ClientCalendarPage() {
         open={Boolean(activeAppt)}
         onOpenChange={(o) => {
           if (!o) {
-            setActiveAppt(null);
+            setActiveApptId(null);
             setReschedMode(false);
           }
         }}
@@ -462,8 +483,8 @@ export function ClientCalendarPage() {
                       />
                       <Button
                         variant="destructive"
-                        onClick={() => cancelMutation.mutate()}
-                        disabled={cancelMutation.isPending}
+                        onClick={handleCancel}
+                        disabled={apptSaving}
                       >
                         <XCircle className="h-4 w-4" /> Cancel
                       </Button>
@@ -512,10 +533,10 @@ export function ClientCalendarPage() {
                       </Button>
                       <Button
                         className="flex-1"
-                        disabled={!reschedSlot || rescheduleMutation.isPending}
-                        onClick={() => rescheduleMutation.mutate()}
+                        disabled={!reschedSlot || apptSaving}
+                        onClick={handleReschedule}
                       >
-                        {rescheduleMutation.isPending ? 'Updating...' : 'Confirm Reschedule'}
+                        {apptSaving ? 'Updating...' : 'Confirm Reschedule'}
                       </Button>
                     </div>
                   </div>

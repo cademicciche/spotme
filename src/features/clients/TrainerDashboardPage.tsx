@@ -1,6 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
   Calendar,
@@ -17,66 +16,100 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { EmptyState, PageHeader, Skeleton, UserAvatar } from '@/components/ui/feedback';
 import { useAuth } from '@/features/auth/AuthContext';
 import { InviteClientDialog } from '@/features/invitations/InviteClientDialog';
-import { supabase } from '@/lib/supabase';
 import { formatDateTimeInTz } from '@/lib/timezone';
 import { formatVolume } from '@/lib/units';
-import type { Appointment, WorkoutSession } from '@/types/database';
+import {
+  useAppointmentsStore,
+  useClientInvitationsStore,
+  useTrainerClientsStore,
+  useWorkoutSessionsStore,
+} from '@/stores';
 import { formatDistanceToNow, subDays } from 'date-fns';
+
+const EMPTY_IDS: string[] = [];
 
 export function TrainerDashboardPage() {
   const { profile } = useAuth();
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
 
   const unit = profile?.preferred_unit ?? 'lb';
   const tz = profile?.timezone ?? 'America/New_York';
+  const trainerId = profile?.id ?? null;
 
-  const dashboardQuery = useQuery({
-    queryKey: ['trainer-dashboard', profile?.id],
-    enabled: Boolean(profile?.id),
-    queryFn: async () => {
-      const nowIso = new Date().toISOString();
-      const sevenDaysAgo = subDays(new Date(), 7).toISOString();
+  const activeClients = useTrainerClientsStore((s) =>
+    trainerId ? (s.activeCountByTrainerId[trainerId] ?? 0) : 0
+  );
+  const pendingInvites = useClientInvitationsStore((s) =>
+    trainerId ? (s.pendingCountByTrainerId[trainerId] ?? 0) : 0
+  );
 
-      const [clientsRes, invitesRes, upcomingRes, completedRes] = await Promise.all([
-        supabase
-          .from('trainer_clients')
-          .select('id', { count: 'exact', head: true })
-          .eq('trainer_id', profile!.id)
-          .eq('status', 'active'),
-        supabase
-          .from('client_invitations')
-          .select('id', { count: 'exact', head: true })
-          .eq('trainer_id', profile!.id)
-          .eq('status', 'pending')
-          .gt('expires_at', nowIso),
-        supabase
-          .from('appointments')
-          .select('*, client:profiles!appointments_client_id_fkey(id, full_name, avatar_url)')
-          .eq('trainer_id', profile!.id)
-          .eq('status', 'scheduled')
-          .gte('starts_at', nowIso)
-          .order('starts_at', { ascending: true })
-          .limit(5),
-        supabase
-          .from('workout_sessions')
-          .select('*, client:profiles!workout_sessions_client_id_fkey(id, full_name, avatar_url)')
-          .eq('trainer_id', profile!.id)
-          .eq('status', 'completed')
-          .gte('completed_at', sevenDaysAgo)
-          .order('completed_at', { ascending: false })
-          .limit(8),
-      ]);
+  const apptQueryKey = trainerId ? `trainer-upcoming:${trainerId}` : '';
+  const apptIds = useAppointmentsStore((s) =>
+    apptQueryKey ? (s.idsByQueryKey[apptQueryKey] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const apptsById = useAppointmentsStore((s) => s.byId);
 
-      return {
-        activeClients: clientsRes.count ?? 0,
-        pendingInvites: invitesRes.count ?? 0,
-        upcomingAppointments: (upcomingRes.data ?? []) as Appointment[],
-        recentCompletedWorkouts: (completedRes.data ?? []) as WorkoutSession[],
-      };
-    },
-  });
+  const recentWorkoutsKey = trainerId ? `trainer-recent-completed:${trainerId}` : '';
+  const recentWorkoutIds = useWorkoutSessionsStore((s) =>
+    recentWorkoutsKey ? (s.idsByQueryKey[recentWorkoutsKey] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const sessionsById = useWorkoutSessionsStore((s) => s.byId);
 
-  const data = dashboardQuery.data;
+  const fetchActiveCountByTrainer = useTrainerClientsStore((s) => s.fetchActiveCountByTrainer);
+  const fetchPendingCountByTrainer = useClientInvitationsStore((s) => s.fetchPendingCountByTrainer);
+  const fetchAppointmentsByTrainer = useAppointmentsStore((s) => s.fetchByTrainer);
+  const fetchTrainerRecentCompleted = useWorkoutSessionsStore(
+    (s) => s.fetchTrainerRecentCompleted
+  );
+
+  useEffect(() => {
+    if (!trainerId) return;
+    let active = true;
+    const sevenDaysAgo = subDays(new Date(), 7).toISOString();
+
+    Promise.all([
+      fetchActiveCountByTrainer(trainerId),
+      fetchPendingCountByTrainer(trainerId),
+      fetchAppointmentsByTrainer(trainerId, {
+        queryKey: `trainer-upcoming:${trainerId}`,
+        upcomingOnly: true,
+        limit: 5,
+      }),
+      fetchTrainerRecentCompleted(trainerId, sevenDaysAgo, 8),
+    ])
+      .catch(() => {})
+      .finally(() => {
+        if (active) setInitialLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    trainerId,
+    fetchActiveCountByTrainer,
+    fetchPendingCountByTrainer,
+    fetchAppointmentsByTrainer,
+    fetchTrainerRecentCompleted,
+  ]);
+
+  const upcomingAppointments = useMemo(
+    () => apptIds.map((id) => apptsById[id]).filter((a) => Boolean(a)),
+    [apptIds, apptsById]
+  );
+
+  const recentCompletedWorkouts = useMemo(
+    () => recentWorkoutIds.map((id) => sessionsById[id]).filter((s) => Boolean(s)),
+    [recentWorkoutIds, sessionsById]
+  );
+
+  const isLoading =
+    initialLoading &&
+    upcomingAppointments.length === 0 &&
+    recentCompletedWorkouts.length === 0 &&
+    activeClients === 0 &&
+    pendingInvites === 0;
 
   return (
     <div className="space-y-6">
@@ -104,31 +137,31 @@ export function TrainerDashboardPage() {
 
       {/* Metric Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {dashboardQuery.isLoading ? (
+        {isLoading ? (
           [1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-28" />)
         ) : (
           <>
             <StatCard
               label="Active Clients"
-              value={String(data?.activeClients ?? 0)}
+              value={String(activeClients)}
               icon={<Users className="h-5 w-5 text-primary" />}
               to="/trainer/clients"
             />
             <StatCard
               label="Upcoming Sessions"
-              value={String(data?.upcomingAppointments.length ?? 0)}
+              value={String(upcomingAppointments.length)}
               icon={<Calendar className="h-5 w-5 text-primary" />}
               to="/trainer/calendar"
             />
             <StatCard
               label="Workouts (7d)"
-              value={String(data?.recentCompletedWorkouts.length ?? 0)}
+              value={String(recentCompletedWorkouts.length)}
               icon={<CheckCircle2 className="h-5 w-5 text-emerald-600" />}
               to="/trainer/analytics"
             />
             <StatCard
               label="Pending Invites"
-              value={String(data?.pendingInvites ?? 0)}
+              value={String(pendingInvites)}
               icon={<Mail className="h-5 w-5 text-amber-600" />}
               to="/trainer/clients"
             />
@@ -151,9 +184,9 @@ export function TrainerDashboardPage() {
             </Button>
           </CardHeader>
           <CardContent>
-            {dashboardQuery.isLoading ? (
+            {isLoading ? (
               <Skeleton className="h-36" />
-            ) : (data?.upcomingAppointments ?? []).length === 0 ? (
+            ) : upcomingAppointments.length === 0 ? (
               <EmptyState
                 icon={<Clock className="h-5 w-5" />}
                 title="No upcoming sessions"
@@ -162,7 +195,7 @@ export function TrainerDashboardPage() {
               />
             ) : (
               <div className="space-y-2.5">
-                {data!.upcomingAppointments.map((appt) => (
+                {upcomingAppointments.map((appt) => (
                   <div
                     key={appt.id}
                     className="flex items-center justify-between gap-3 rounded-xl border border-border p-3.5"
@@ -201,9 +234,9 @@ export function TrainerDashboardPage() {
             </Button>
           </CardHeader>
           <CardContent>
-            {dashboardQuery.isLoading ? (
+            {isLoading ? (
               <Skeleton className="h-36" />
-            ) : (data?.recentCompletedWorkouts ?? []).length === 0 ? (
+            ) : recentCompletedWorkouts.length === 0 ? (
               <EmptyState
                 icon={<CheckCircle2 className="h-5 w-5" />}
                 title="No completed workouts this week"
@@ -212,7 +245,7 @@ export function TrainerDashboardPage() {
               />
             ) : (
               <div className="space-y-2.5">
-                {data!.recentCompletedWorkouts.map((session) => (
+                {recentCompletedWorkouts.map((session) => (
                   <Link
                     key={session.id}
                     to={`/trainer/clients/${session.client_id}?session=${session.id}`}

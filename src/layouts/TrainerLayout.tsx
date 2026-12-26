@@ -1,6 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
   Bell,
@@ -21,8 +20,8 @@ import { Button } from '@/components/ui/button';
 import { UserAvatar } from '@/components/ui/feedback';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useTheme } from '@/hooks/useTheme';
-import { supabase } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
+import { useNotificationsStore } from '@/stores';
 
 const NAV_ITEMS = [
   { to: '/trainer', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -41,19 +40,18 @@ export function TrainerLayout() {
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const { data: unreadCount = 0 } = useQuery({
-    queryKey: ['unread-notifications-count', profile?.id],
-    enabled: Boolean(profile?.id),
-    refetchInterval: 30_000,
-    queryFn: async () => {
-      const { count } = await supabase
-        .from('notifications')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', profile!.id)
-        .is('read_at', null);
-      return count ?? 0;
-    },
-  });
+  const unreadCount = useNotificationsStore((s) => s.unreadCount);
+  const fetchUnreadCount = useNotificationsStore((s) => s.fetchUnreadCount);
+
+  useEffect(() => {
+    const userId = profile?.id;
+    if (!userId) return;
+    fetchUnreadCount(userId).catch(() => {});
+    const id = window.setInterval(() => {
+      fetchUnreadCount(userId).catch(() => {});
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [profile?.id, fetchUnreadCount]);
 
   const handleSignOut = async () => {
     await signOut();

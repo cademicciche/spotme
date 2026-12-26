@@ -1,6 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { BarChart3, CheckCircle2, Trophy, Users } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -8,61 +7,90 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { EmptyState, PageHeader, Skeleton } from '@/components/ui/feedback';
 import { NativeSelect } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
-import { supabase } from '@/lib/supabase';
 import { formatVolume } from '@/lib/units';
-import type { Appointment, TrainerClient, WorkoutSession } from '@/types/database';
+import {
+  useAppointmentsStore,
+  useTrainerClientsStore,
+  useWorkoutSessionsStore,
+} from '@/stores';
 import { format, startOfWeek, subDays } from 'date-fns';
+
+const EMPTY_IDS: string[] = [];
 
 export function TrainerAnalyticsPage() {
   const { profile } = useAuth();
   const unit = profile?.preferred_unit ?? 'lb';
+  const trainerId = profile?.id ?? null;
   const [rangeDays, setRangeDays] = useState(30);
+  const [initialLoading, setInitialLoading] = useState(true);
 
-  const analyticsQuery = useQuery({
-    queryKey: ['trainer-analytics', profile?.id, rangeDays],
-    enabled: Boolean(profile?.id),
-    queryFn: async () => {
-      const sinceIso = subDays(new Date(), rangeDays).toISOString();
-      const [clientsRes, sessionsRes, apptsRes] = await Promise.all([
-        supabase
-          .from('trainer_clients')
-          .select('client_id, client:profiles!trainer_clients_client_id_fkey(id, full_name)')
-          .eq('trainer_id', profile!.id)
-          .eq('status', 'active'),
-        supabase
-          .from('workout_sessions')
-          .select('*, workout_sets(id, is_pr)')
-          .eq('trainer_id', profile!.id)
-          .gte('created_at', sinceIso),
-        supabase
-          .from('appointments')
-          .select('*')
-          .eq('trainer_id', profile!.id)
-          .gte('starts_at', sinceIso),
-      ]);
+  const sessionQueryKey = trainerId ? `trainer-analytics:${trainerId}:${rangeDays}` : '';
+  const apptQueryKey = trainerId ? `trainer-analytics:${trainerId}:${rangeDays}` : '';
 
-      return {
-        clients: (clientsRes.data ?? []) as unknown as Array<
-          Pick<TrainerClient, 'client_id'> & { client: { id: string; full_name: string } }
-        >,
-        sessions: (sessionsRes.data ?? []) as Array<
-          WorkoutSession & { workout_sets?: Array<{ id: string; is_pr: boolean }> }
-        >,
-        appointments: (apptsRes.data ?? []) as Appointment[],
-      };
-    },
-  });
+  const clientIds = useTrainerClientsStore((s) =>
+    trainerId ? (s.idsByTrainerId[trainerId] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const clientsById = useTrainerClientsStore((s) => s.byId);
+  const fetchClientsByTrainer = useTrainerClientsStore((s) => s.fetchByTrainer);
 
-  const data = analyticsQuery.data;
+  const sessionIds = useWorkoutSessionsStore((s) =>
+    sessionQueryKey ? (s.idsByQueryKey[sessionQueryKey] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const sessionsById = useWorkoutSessionsStore((s) => s.byId);
+  const fetchTrainerInRange = useWorkoutSessionsStore((s) => s.fetchTrainerInRange);
+
+  const apptIds = useAppointmentsStore((s) =>
+    apptQueryKey ? (s.idsByQueryKey[apptQueryKey] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const apptsById = useAppointmentsStore((s) => s.byId);
+  const fetchAppointmentsByTrainer = useAppointmentsStore((s) => s.fetchByTrainer);
+
+  useEffect(() => {
+    if (!trainerId) return;
+    let active = true;
+    setInitialLoading(true);
+    const sinceIso = subDays(new Date(), rangeDays).toISOString();
+    const key = `trainer-analytics:${trainerId}:${rangeDays}`;
+
+    Promise.all([
+      fetchClientsByTrainer(trainerId),
+      fetchTrainerInRange(trainerId, sinceIso, key),
+      fetchAppointmentsByTrainer(trainerId, { queryKey: key, sinceIso }),
+    ])
+      .catch(() => {})
+      .finally(() => {
+        if (active) setInitialLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [trainerId, rangeDays, fetchClientsByTrainer, fetchTrainerInRange, fetchAppointmentsByTrainer]);
+
+  const activeClients = useMemo(
+    () =>
+      clientIds
+        .map((id) => clientsById[id])
+        .filter((r) => Boolean(r) && r.status === 'active' && Boolean(r.client)),
+    [clientIds, clientsById]
+  );
+
+  const sessions = useMemo(
+    () => sessionIds.map((id) => sessionsById[id]).filter((s) => Boolean(s)),
+    [sessionIds, sessionsById]
+  );
+
+  const appointments = useMemo(
+    () => apptIds.map((id) => apptsById[id]).filter((a) => Boolean(a)),
+    [apptIds, apptsById]
+  );
 
   const stats = useMemo(() => {
-    const sessions = data?.sessions ?? [];
     const completed = sessions.filter((s) => s.status === 'completed');
     const adherence =
       sessions.length > 0 ? Math.round((completed.length / sessions.length) * 100) : 0;
 
-    const appts = data?.appointments ?? [];
-    const pastAppts = appts.filter((a) => a.status === 'completed' || a.status === 'no_show');
+    const pastAppts = appointments.filter((a) => a.status === 'completed' || a.status === 'no_show');
     const attendanceRate =
       pastAppts.length > 0
         ? Math.round(
@@ -89,7 +117,7 @@ export function TrainerAnalyticsPage() {
     }
 
     // Per-client adherence table
-    const perClient = (data?.clients ?? []).map((c) => {
+    const perClient = activeClients.map((c) => {
       const cs = sessions.filter((s) => s.client_id === c.client_id);
       const done = cs.filter((s) => s.status === 'completed');
       const volKg = done.reduce((acc, s) => acc + Number(s.total_volume_kg || 0), 0);
@@ -99,7 +127,7 @@ export function TrainerAnalyticsPage() {
       );
       return {
         clientId: c.client_id,
-        name: c.client.full_name,
+        name: c.client!.full_name,
         completed: done.length,
         missedOrOpen: cs.length - done.length,
         volumeKg: volKg,
@@ -115,7 +143,7 @@ export function TrainerAnalyticsPage() {
       weeklyChart: Array.from(weekMap.values()),
       perClient,
     };
-  }, [data]);
+  }, [activeClients, sessions, appointments]);
 
   return (
     <div className="space-y-5">
@@ -136,7 +164,7 @@ export function TrainerAnalyticsPage() {
         }
       />
 
-      {analyticsQuery.isLoading ? (
+      {initialLoading && sessions.length === 0 && activeClients.length === 0 ? (
         <div className="space-y-4">
           <Skeleton className="h-28" />
           <Skeleton className="h-72" />

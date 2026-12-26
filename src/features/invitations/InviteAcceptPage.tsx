@@ -8,9 +8,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input, Label } from '@/components/ui/input';
 import { Skeleton, UserAvatar } from '@/components/ui/feedback';
 import { useAuth } from '@/features/auth/AuthContext';
-import { supabase } from '@/lib/supabase';
 import { getFriendlyErrorMessage } from '@/lib/utils';
-import type { InvitationPreview } from '@/types/database';
+import { useClientInvitationsStore } from '@/stores';
 import { toast } from 'sonner';
 
 export function InviteAcceptPage() {
@@ -18,8 +17,16 @@ export function InviteAcceptPage() {
   const navigate = useNavigate();
   const { user, profile, signIn, signUpClient, signOut, refreshProfile } = useAuth();
 
-  const [preview, setPreview] = useState<InvitationPreview | null>(null);
-  const [loading, setLoading] = useState(true);
+  const preview = useClientInvitationsStore((s) =>
+    token ? (s.previewByToken[token] ?? null) : null
+  );
+  const previewLoaded = useClientInvitationsStore((s) =>
+    token ? token in s.previewByToken : true
+  );
+  const previewLoading = useClientInvitationsStore((s) => s.previewLoading);
+  const previewInvitation = useClientInvitationsStore((s) => s.previewInvitation);
+  const acceptInvitation = useClientInvitationsStore((s) => s.acceptInvitation);
+
   const [mode, setMode] = useState<'signup' | 'signin'>('signup');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
@@ -28,48 +35,39 @@ export function InviteAcceptPage() {
   const [verificationSent, setVerificationSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const loading = Boolean(token) && (previewLoading || !previewLoaded);
+
   useEffect(() => {
     let active = true;
-    async function loadPreview() {
-      if (!token) {
-        setLoading(false);
-        return;
-      }
-      setLoading(true);
-      const { data, error: rpcError } = await supabase.rpc('preview_client_invitation', {
-        p_raw_token: token,
-      });
-      if (!active) return;
-      if (rpcError) {
-        setError(rpcError.message);
-      } else {
-        const inv = (data as InvitationPreview | null) ?? null;
-        setPreview(inv);
+    if (!token) return;
+    previewInvitation(token)
+      .then((inv) => {
+        if (!active) return;
         if (inv?.invitee_name) setFullName(inv.invitee_name);
-      }
-      setLoading(false);
-    }
-    loadPreview();
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(getFriendlyErrorMessage(err));
+      });
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, previewInvitation]);
 
   const handleAccept = async () => {
     if (!token) return;
     setAccepting(true);
     setError(null);
-    const { error: acceptError } = await supabase.rpc('accept_client_invitation', {
-      p_raw_token: token,
-    });
-    setAccepting(false);
-    if (acceptError) {
-      setError(acceptError.message);
-      return;
+    try {
+      await acceptInvitation(token);
+      await refreshProfile();
+      toast.success('Invitation accepted! Welcome to SpotMe.');
+      navigate('/client', { replace: true });
+    } catch (acceptError) {
+      setError(getFriendlyErrorMessage(acceptError));
+    } finally {
+      setAccepting(false);
     }
-    await refreshProfile();
-    toast.success('Invitation accepted! Welcome to SpotMe.');
-    navigate('/client', { replace: true });
   };
 
   const handleAuthAndAccept = async (e: React.FormEvent) => {
@@ -105,15 +103,7 @@ export function InviteAcceptPage() {
         }
       }
 
-      const { error: acceptErr } = await supabase.rpc('accept_client_invitation', {
-        p_raw_token: token,
-      });
-      if (acceptErr) {
-        setError(acceptErr.message);
-        setSubmitting(false);
-        return;
-      }
-
+      await acceptInvitation(token);
       await refreshProfile();
       toast.success(`You are now training with ${preview.trainer_name}!`);
       navigate('/client', { replace: true });

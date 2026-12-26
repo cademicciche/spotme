@@ -1,12 +1,12 @@
+import { useEffect } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import { Bell, Calendar, Dumbbell, Home, Moon, Sun, TrendingUp, User } from 'lucide-react';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useTheme } from '@/hooks/useTheme';
-import { supabase } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
+import { useNotificationsStore } from '@/stores';
 
 const CLIENT_TABS = [
   { to: '/client', label: 'Home', icon: Home, end: true },
@@ -20,19 +20,18 @@ export function ClientLayout() {
   const { profile } = useAuth();
   const { resolvedTheme, toggleTheme } = useTheme();
 
-  const { data: unreadCount = 0 } = useQuery({
-    queryKey: ['unread-notifications-count', profile?.id],
-    enabled: Boolean(profile?.id),
-    refetchInterval: 30_000,
-    queryFn: async () => {
-      const { count } = await supabase
-        .from('notifications')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', profile!.id)
-        .is('read_at', null);
-      return count ?? 0;
-    },
-  });
+  const unreadCount = useNotificationsStore((s) => s.unreadCount);
+  const fetchUnreadCount = useNotificationsStore((s) => s.fetchUnreadCount);
+
+  useEffect(() => {
+    const userId = profile?.id;
+    if (!userId) return;
+    fetchUnreadCount(userId).catch(() => {});
+    const id = window.setInterval(() => {
+      fetchUnreadCount(userId).catch(() => {});
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [profile?.id, fetchUnreadCount]);
 
   return (
     <div className="flex min-h-dvh flex-col bg-background">

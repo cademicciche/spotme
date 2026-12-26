@@ -1,5 +1,4 @@
-import { useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -18,7 +17,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { EmptyState, PageHeader, Skeleton } from '@/components/ui/feedback';
 import { Input, NativeSelect } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
-import { supabase } from '@/lib/supabase';
 import {
   displayToKg,
   estimateOneRepMaxKg,
@@ -26,69 +24,92 @@ import {
   formatWeight,
   kgToDisplay,
 } from '@/lib/units';
-import type { BodyweightLog, WorkoutSession } from '@/types/database';
+import { useBodyweightLogsStore, useWorkoutSessionsStore } from '@/stores';
 import { format, startOfWeek, subDays } from 'date-fns';
 import { toast } from 'sonner';
 
+const EMPTY_IDS: string[] = [];
+
 export function ClientProgressPage() {
   const { profile } = useAuth();
-  const queryClient = useQueryClient();
   const unit = profile?.preferred_unit ?? 'lb';
+  const clientId = profile?.id ?? null;
 
   const [rangeDays, setRangeDays] = useState<number>(90);
   const [selectedExercise, setSelectedExercise] = useState<string>('');
   const [bwInput, setBwInput] = useState('');
+  const [initialLoading, setInitialLoading] = useState(true);
 
-  const progressQuery = useQuery({
-    queryKey: ['client-progress', profile?.id, rangeDays],
-    enabled: Boolean(profile?.id),
-    queryFn: async () => {
-      const sinceIso =
-        rangeDays > 0 ? subDays(new Date(), rangeDays).toISOString() : '2020-01-01T00:00:00Z';
+  const queryKey = clientId ? `${clientId}:range:${rangeDays}` : '';
 
-      const [sessionsRes, bwRes] = await Promise.all([
-        supabase
-          .from('workout_sessions')
-          .select('*, workout_exercises(*, workout_sets(*))')
-          .eq('client_id', profile!.id)
-          .gte('created_at', sinceIso)
-          .order('completed_at', { ascending: true }),
-        supabase
-          .from('bodyweight_logs')
-          .select('*')
-          .eq('client_id', profile!.id)
-          .gte('logged_at', sinceIso)
-          .order('logged_at', { ascending: true }),
-      ]);
+  const sessionIds = useWorkoutSessionsStore((s) =>
+    queryKey ? (s.idsByQueryKey[queryKey] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const sessionsById = useWorkoutSessionsStore((s) => s.byId);
+  const fetchSessionsByClient = useWorkoutSessionsStore((s) => s.fetchByClient);
 
-      return {
-        sessions: (sessionsRes.data ?? []) as WorkoutSession[],
-        bodyweight: (bwRes.data ?? []) as BodyweightLog[],
-      };
-    },
-  });
+  const bwIds = useBodyweightLogsStore((s) =>
+    queryKey ? (s.idsByClientQuery[queryKey] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const bwById = useBodyweightLogsStore((s) => s.byId);
+  const bwSaving = useBodyweightLogsStore((s) => s.saving);
+  const fetchBodyweightByClient = useBodyweightLogsStore((s) => s.fetchByClient);
+  const logBodyweight = useBodyweightLogsStore((s) => s.logBodyweight);
 
-  const addBwMutation = useMutation({
-    mutationFn: async () => {
+  useEffect(() => {
+    if (!clientId) return;
+    let active = true;
+    setInitialLoading(true);
+    const sinceIso =
+      rangeDays > 0 ? subDays(new Date(), rangeDays).toISOString() : '2020-01-01T00:00:00Z';
+    const key = `${clientId}:range:${rangeDays}`;
+
+    Promise.all([
+      fetchSessionsByClient(clientId, {
+        queryKey: key,
+        sinceIso,
+        includeExercisesAndSets: true,
+        orderBy: 'completed_at',
+        ascending: true,
+      }),
+      fetchBodyweightByClient(clientId, { sinceIso, queryKey: key }),
+    ])
+      .catch(() => {})
+      .finally(() => {
+        if (active) setInitialLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [clientId, rangeDays, fetchSessionsByClient, fetchBodyweightByClient]);
+
+  const sessions = useMemo(
+    () => sessionIds.map((id) => sessionsById[id]).filter((s) => Boolean(s)),
+    [sessionIds, sessionsById]
+  );
+
+  const bodyweight = useMemo(
+    () => bwIds.map((id) => bwById[id]).filter((b) => Boolean(b)),
+    [bwIds, bwById]
+  );
+
+  const handleAddBodyweight = async () => {
+    if (!clientId) return;
+    try {
       const kg = displayToKg(Number(bwInput), unit);
       if (!kg || kg <= 20) throw new Error('Enter a valid bodyweight');
-      const { error } = await supabase.from('bodyweight_logs').insert({
-        client_id: profile!.id,
-        weight_kg: kg,
-      });
-      if (error) throw error;
-    },
-    onSuccess: () => {
+      await logBodyweight({ client_id: clientId, weight_kg: kg });
       setBwInput('');
-      queryClient.invalidateQueries({ queryKey: ['client-progress'] });
       toast.success('Bodyweight logged');
-    },
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Invalid weight'),
-  });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Invalid weight');
+    }
+  };
 
   const completed = useMemo(
-    () => (progressQuery.data?.sessions ?? []).filter((s) => s.status === 'completed'),
-    [progressQuery.data]
+    () => sessions.filter((s) => s.status === 'completed'),
+    [sessions]
   );
 
   // Weekly volume chart data (working sets only)
@@ -156,11 +177,11 @@ export function ClientProgressPage() {
 
   const bodyweightChartData = useMemo(
     () =>
-      (progressQuery.data?.bodyweight ?? []).map((b) => ({
+      bodyweight.map((b) => ({
         date: format(new Date(b.logged_at), 'MMM d'),
         weight: kgToDisplay(b.weight_kg, unit) ?? 0,
       })),
-    [progressQuery.data?.bodyweight, unit]
+    [bodyweight, unit]
   );
 
   // Streak calculation (consecutive weeks with >= 1 completed workout)
@@ -179,7 +200,7 @@ export function ClientProgressPage() {
     return streak;
   }, [completed]);
 
-  const totalSessions = (progressQuery.data?.sessions ?? []).length;
+  const totalSessions = sessions.length;
   const completionRate =
     totalSessions > 0 ? Math.round((completed.length / totalSessions) * 100) : 0;
   const totalVolumeKg = completed.reduce((acc, s) => acc + Number(s.total_volume_kg || 0), 0);
@@ -228,7 +249,7 @@ export function ClientProgressPage() {
         }
       />
 
-      {progressQuery.isLoading ? (
+      {initialLoading && sessions.length === 0 && bodyweight.length === 0 ? (
         <div className="space-y-4">
           <Skeleton className="h-28" />
           <Skeleton className="h-72" />
@@ -399,7 +420,7 @@ export function ClientProgressPage() {
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (!bwInput) return;
-                    addBwMutation.mutate();
+                    handleAddBodyweight();
                   }}
                   className="flex gap-2"
                 >
@@ -411,7 +432,7 @@ export function ClientProgressPage() {
                     onChange={(e) => setBwInput(e.target.value)}
                     placeholder={`Enter weight (${unit})`}
                   />
-                  <Button type="submit" disabled={!bwInput || addBwMutation.isPending}>
+                  <Button type="submit" disabled={!bwInput || bwSaving}>
                     <Plus className="h-4 w-4" /> Log
                   </Button>
                 </form>

@@ -1,5 +1,4 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 import { AuthProvider } from '@/features/auth/AuthContext';
 import { RequireRole, RootRedirect } from '@/features/auth/AuthGuards';
@@ -31,68 +30,57 @@ import { NotificationsPage } from '@/features/notifications/NotificationsPage';
 import { SettingsAndProfilePage } from '@/pages/SettingsAndProfilePage';
 import { ThemeProvider } from '@/hooks/useTheme';
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30_000,
-      retry: 1,
-    },
-  },
-});
-
 export function App() {
   return (
     <ThemeProvider>
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <BrowserRouter>
-            <Routes>
-              {/* Public auth & invitation routes */}
-              <Route path="/" element={<RootRedirect />} />
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterTrainerPage />} />
-              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-              <Route path="/reset-password" element={<ResetPasswordPage />} />
-              <Route path="/invite/:token" element={<InviteAcceptPage />} />
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            {/* Public auth & invitation routes */}
+            <Route path="/" element={<RootRedirect />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterTrainerPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/invite/:token" element={<InviteAcceptPage />} />
 
-              {/* Trainer protected routes */}
-              <Route element={<RequireRole role="trainer" />}>
-                <Route path="/trainer/onboarding" element={<TrainerOnboardingPage />} />
-                <Route path="/trainer" element={<TrainerLayout />}>
-                  <Route index element={<TrainerDashboardPage />} />
-                  <Route path="clients" element={<TrainerClientsPage />} />
-                  <Route path="clients/:clientId" element={<TrainerClientDetailPage />} />
-                  <Route path="plans" element={<TrainerPlansPage />} />
-                  <Route path="plans/new" element={<PlanBuilderPage />} />
-                  <Route path="plans/:planId" element={<PlanBuilderPage />} />
-                  <Route path="exercises" element={<ExerciseLibraryPage />} />
-                  <Route path="calendar" element={<TrainerCalendarPage />} />
-                  <Route path="analytics" element={<TrainerAnalyticsPage />} />
-                  <Route path="notifications" element={<NotificationsPage />} />
-                  <Route path="settings" element={<SettingsAndProfilePage />} />
-                </Route>
+            {/* Trainer protected routes */}
+            <Route element={<RequireRole role="trainer" />}>
+              <Route path="/trainer/onboarding" element={<TrainerOnboardingPage />} />
+              <Route path="/trainer" element={<TrainerLayout />}>
+                <Route index element={<TrainerDashboardPage />} />
+                <Route path="clients" element={<TrainerClientsPage />} />
+                <Route path="clients/:clientId" element={<TrainerClientDetailPage />} />
+                <Route path="plans" element={<TrainerPlansPage />} />
+                <Route path="plans/new" element={<PlanBuilderPage />} />
+                <Route path="plans/:planId" element={<PlanBuilderPage />} />
+                <Route path="exercises" element={<ExerciseLibraryPage />} />
+                <Route path="calendar" element={<TrainerCalendarPage />} />
+                <Route path="analytics" element={<TrainerAnalyticsPage />} />
+                <Route path="notifications" element={<NotificationsPage />} />
+                <Route path="settings" element={<SettingsAndProfilePage />} />
               </Route>
+            </Route>
 
-              {/* Client protected routes */}
-              <Route element={<RequireRole role="client" />}>
-                <Route path="/client" element={<ClientLayout />}>
-                  <Route index element={<ClientHomePage />} />
-                  <Route path="workouts" element={<ClientWorkoutsPage />} />
-                  <Route path="workouts/log/:sessionId" element={<WorkoutLoggerPage />} />
-                  <Route path="workouts/history/:sessionId" element={<ClientWorkoutDetailPage />} />
-                  <Route path="calendar" element={<ClientCalendarPage />} />
-                  <Route path="progress" element={<ClientProgressPage />} />
-                  <Route path="notifications" element={<NotificationsPage />} />
-                  <Route path="profile" element={<SettingsAndProfilePage />} />
-                </Route>
+            {/* Client protected routes */}
+            <Route element={<RequireRole role="client" />}>
+              <Route path="/client" element={<ClientLayout />}>
+                <Route index element={<ClientHomePage />} />
+                <Route path="workouts" element={<ClientWorkoutsPage />} />
+                <Route path="workouts/log/:sessionId" element={<WorkoutLoggerPage />} />
+                <Route path="workouts/history/:sessionId" element={<ClientWorkoutDetailPage />} />
+                <Route path="calendar" element={<ClientCalendarPage />} />
+                <Route path="progress" element={<ClientProgressPage />} />
+                <Route path="notifications" element={<NotificationsPage />} />
+                <Route path="profile" element={<SettingsAndProfilePage />} />
               </Route>
+            </Route>
 
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </BrowserRouter>
-          <Toaster richColors position="top-right" />
-        </AuthProvider>
-      </QueryClientProvider>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+        <Toaster richColors position="top-right" />
+      </AuthProvider>
     </ThemeProvider>
   );
 }
