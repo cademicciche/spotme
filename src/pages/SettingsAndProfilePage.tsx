@@ -1,0 +1,196 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { LogOut, Moon, Save, Smartphone, Sun } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageHeader, UserAvatar } from '@/components/ui/feedback';
+import { Input, Label, NativeSelect, Textarea } from '@/components/ui/input';
+import { useAuth } from '@/features/auth/AuthContext';
+import { useTheme } from '@/hooks/useTheme';
+import { supabase } from '@/lib/supabase';
+import { COMMON_TIMEZONES } from '@/lib/timezone';
+import type { WeightUnit } from '@/types/database';
+import { toast } from 'sonner';
+
+export function SettingsAndProfilePage() {
+  const { profile, refreshProfile, signOut } = useAuth();
+  const { theme, setTheme } = useTheme();
+  const navigate = useNavigate();
+
+  const [fullName, setFullName] = useState(profile?.full_name ?? '');
+  const [bio, setBio] = useState(profile?.bio ?? '');
+  const [goals, setGoals] = useState(profile?.goals ?? '');
+  const [timezone, setTimezone] = useState(profile?.timezone ?? 'America/New_York');
+  const [unit, setUnit] = useState<WeightUnit>(profile?.preferred_unit ?? 'lb');
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile) return;
+    setSaving(true);
+    const { error } = await supabase
+      .from('profiles')
+      .update({
+        full_name: fullName.trim() || profile.full_name,
+        bio: bio.trim(),
+        goals: goals.trim(),
+        timezone,
+        preferred_unit: unit,
+      })
+      .eq('id', profile.id);
+    setSaving(false);
+
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    await refreshProfile();
+    toast.success('Profile and preferences saved');
+  };
+
+  const handleSignOut = async () => {
+    await signOut();
+    navigate('/login', { replace: true });
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={profile?.role === 'trainer' ? 'Settings' : 'Profile & Settings'}
+        description="Manage your account details, measurement units, time zone, and appearance."
+      />
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-3.5">
+            <UserAvatar
+              name={profile?.full_name ?? 'User'}
+              avatarUrl={profile?.avatar_url}
+              size="lg"
+            />
+            <div>
+              <div className="flex items-center gap-2">
+                <CardTitle>{profile?.full_name}</CardTitle>
+                <Badge className="capitalize">{profile?.role}</Badge>
+              </div>
+              <CardDescription>{profile?.email}</CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSave} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="prof-name">Full name</Label>
+              <Input
+                id="prof-name"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+              />
+            </div>
+
+            {profile?.role === 'trainer' ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="prof-bio">Coaching bio</Label>
+                <Textarea
+                  id="prof-bio"
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder="Shown to clients on invitations and profile cards."
+                />
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <Label htmlFor="prof-goals">Training goals</Label>
+                <Textarea
+                  id="prof-goals"
+                  value={goals}
+                  onChange={(e) => setGoals(e.target.value)}
+                  placeholder="e.g. Build strength, run a 5K, train 4x/week consistently"
+                />
+              </div>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="prof-tz">IANA Time Zone</Label>
+                <NativeSelect
+                  id="prof-tz"
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                >
+                  {!COMMON_TIMEZONES.includes(timezone as (typeof COMMON_TIMEZONES)[number]) && (
+                    <option value={timezone}>{timezone}</option>
+                  )}
+                  {COMMON_TIMEZONES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="prof-unit">Weight &amp; distance units</Label>
+                <NativeSelect
+                  id="prof-unit"
+                  value={unit}
+                  onChange={(e) => setUnit(e.target.value as WeightUnit)}
+                >
+                  <option value="lb">Imperial (lb / mi)</option>
+                  <option value="kg">Metric (kg / km)</option>
+                </NativeSelect>
+              </div>
+            </div>
+
+            <Button type="submit" disabled={saving}>
+              <Save className="h-4 w-4" /> {saving ? 'Saving...' : 'Save changes'}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Appearance</CardTitle>
+            <CardDescription>Choose light, dark, or match your device theme.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex gap-2">
+            {(['light', 'dark', 'system'] as const).map((t) => (
+              <Button
+                key={t}
+                type="button"
+                variant={theme === t ? 'default' : 'outline'}
+                size="sm"
+                className="flex-1 capitalize"
+                onClick={() => setTheme(t)}
+              >
+                {t === 'light' && <Sun className="h-3.5 w-3.5" />}
+                {t === 'dark' && <Moon className="h-3.5 w-3.5" />}
+                {t}
+              </Button>
+            ))}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Smartphone className="h-4 w-4 text-primary" /> Install SpotMe App (PWA)
+            </CardTitle>
+            <CardDescription>
+              Use your browser&apos;s &ldquo;Add to Home Screen&rdquo; or &ldquo;Install App&rdquo;
+              option for full-screen mobile workout logging.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button variant="outline" className="w-full text-destructive" onClick={handleSignOut}>
+              <LogOut className="h-4 w-4" /> Sign out of SpotMe
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

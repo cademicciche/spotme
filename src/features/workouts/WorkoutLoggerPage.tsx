@@ -1,0 +1,969 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Cloud,
+  CloudOff,
+  Loader2,
+  Minus,
+  Pause,
+  Plus,
+  RefreshCw,
+  SkipForward,
+  Timer,
+  Trophy,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { ErrorState, Skeleton } from '@/components/ui/feedback';
+import { Input, Textarea } from '@/components/ui/input';
+import { useAuth } from '@/features/auth/AuthContext';
+import {
+  enqueueSetUpdate,
+  flushOfflineQueue,
+  loadOfflineQueue,
+  type SyncState,
+} from '@/lib/offlineQueue';
+import { supabase } from '@/lib/supabase';
+import {
+  calculateWorkingVolumeKg,
+  displayToKg,
+  formatDuration,
+  formatRepRange,
+  formatVolume,
+  formatWeight,
+  kgToDisplay,
+} from '@/lib/units';
+import type { WorkoutExercise, WorkoutSession, WorkoutSet } from '@/types/database';
+import { toast } from 'sonner';
+
+interface CompletionSummary {
+  session_id: string;
+  duration_seconds: number;
+  total_volume_kg: number;
+  total_working_sets: number;
+  total_reps: number;
+  pr_count: number;
+}
+
+export function WorkoutLoggerPage() {
+  const { sessionId } = useParams<{ sessionId: string }>();
+  const { profile } = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const unit = profile?.preferred_unit ?? 'lb';
+
+  const [exercises, setExercises] = useState<WorkoutExercise[]>([]);
+  const [sessionNotes, setSessionNotes] = useState('');
+  const [syncState, setSyncState] = useState<SyncState>('saved');
+  const [pendingQueueCount, setPendingQueueCount] = useState(() => loadOfflineQueue().length);
+
+  // Elapsed workout timer
+  const [elapsedSec, setElapsedSec] = useState(0);
+  // Rest countdown timer
+  const [restRemainingSec, setRestRemainingSec] = useState<number>(0);
+  const [restTotalSec, setRestTotalSec] = useState<number>(90);
+
+  const [finishModalOpen, setFinishModalOpen] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const [summary, setSummary] = useState<CompletionSummary | null>(null);
+  const debounceTimers = useRef<Record<string, number>>({});
+
+  const sessionQuery = useQuery({
+    queryKey: ['workout-session-live', sessionId],
+    enabled: Boolean(sessionId),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('workout_sessions')
+        .select('*, workout_exercises(*, workout_sets(*))')
+        .eq('id', sessionId!)
+        .single();
+      if (error) throw error;
+      return data as WorkoutSession;
+    },
+  });
+
+  // Fetch previous completed performance for every exercise in this session
+  const exerciseIds = useMemo(
+    () =>
+      (sessionQuery.data?.workout_exercises ?? [])
+        .map((e) => e.exercise_id)
+        .filter((id): id is string => Boolean(id)),
+    [sessionQuery.data]
+  );
+
+  const prevPerfQuery = useQuery({
+    queryKey: ['prev-exercise-performance', profile?.id, sessionId, exerciseIds.join(',')],
+    enabled: Boolean(profile?.id && exerciseIds.length > 0),
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('workout_exercises')
+        .select(
+          'exercise_id, workout_sets(actual_weight_kg, actual_reps, actual_duration_sec, set_type, is_completed), workout_sessions!inner(id, client_id, status, completed_at)'
+        )
+        .in('exercise_id', exerciseIds)
+        .eq('workout_sessions.client_id', profile!.id)
+        .eq('workout_sessions.status', 'completed')
+        .neq('workout_sessions.id', sessionId!)
+        .order('completed_at', { referencedTable: 'workout_sessions', ascending: false })
+        .limit(40);
+
+      const map: Record<string, string> = {};
+      for (const row of (data ?? []) as unknown as Array<{
+        exercise_id: string;
+        workout_sets: WorkoutSet[];
+      }>) {
+        if (map[row.exercise_id]) continue;
+        const best = row.workout_sets
+          .filter((s) => s.set_type === 'working' && s.is_completed)
+          .sort((a, b) => (b.actual_weight_kg ?? 0) - (a.actual_weight_kg ?? 0))[0];
+        if (best) {
+          if (best.actual_weight_kg != null && best.actual_reps != null) {
+            map[row.exercise_id] = `${formatWeight(best.actual_weight_kg, unit)} × ${best.actual_reps}`;
+          } else if (best.actual_reps != null) {
+            map[row.exercise_id] = `${best.actual_reps} reps`;
+          } else if (best.actual_duration_sec != null) {
+            map[row.exercise_id] = formatDuration(best.actual_duration_sec);
+          }
+        }
+      }
+      return map;
+    },
+  });
+
+  // Hydrate local logger state once session loads, overlaying any unsynced offline edits
+  useEffect(() => {
+    if (!sessionQuery.data) return;
+    const queued = loadOfflineQueue();
+    const queueMap = new Map(queued.map((q) => [q.id, q.patch]));
+
+    const sorted = [...(sessionQuery.data.workout_exercises ?? [])]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((ex) => ({
+        ...ex,
+        workout_sets: [...(ex.workout_sets ?? [])]
+          .sort((a, b) => a.set_number - b.set_number)
+          .map((s) => {
+            const pending = queueMap.get(s.id);
+            return pending ? { ...s, ...pending } : s;
+          }),
+      }));
+
+    setExercises(sorted);
+    setSessionNotes(sessionQuery.data.client_notes ?? '');
+  }, [sessionQuery.data]);
+
+  // Elapsed timer
+  useEffect(() => {
+    if (!sessionQuery.data?.started_at || summary) return;
+    const startMs = new Date(sessionQuery.data.started_at).getTime();
+    const tick = () => setElapsedSec(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [sessionQuery.data?.started_at, summary]);
+
+  // Rest countdown timer
+  useEffect(() => {
+    if (restRemainingSec <= 0) return;
+    const id = window.setInterval(() => {
+      setRestRemainingSec((prev) => {
+        if (prev <= 1) {
+          toast.info('Rest complete — ready for your next set!');
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [restRemainingSec]);
+
+  // Retry offline queue automatically when connectivity returns
+  const syncPendingQueue = useCallback(async () => {
+    if (loadOfflineQueue().length === 0) return;
+    setSyncState('retrying');
+    const res = await flushOfflineQueue();
+    setPendingQueueCount(res.remaining);
+    setSyncState(res.remaining === 0 ? 'saved' : navigator.onLine ? 'error' : 'offline');
+    if (res.synced > 0 && res.remaining === 0) {
+      toast.success(`Synced ${res.synced} offline edit${res.synced === 1 ? '' : 's'}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onOnline = () => {
+      syncPendingQueue();
+    };
+    const onOffline = () => {
+      setSyncState('offline');
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    if (navigator.onLine && loadOfflineQueue().length > 0) {
+      syncPendingQueue();
+    }
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [syncPendingQueue]);
+
+  // Persist set update with offline queue fallback
+  const persistSetPatch = useCallback(
+    async (setId: string, patch: Partial<WorkoutSet>) => {
+      if (!sessionId) return;
+      const dbPatch = {
+        actual_weight_kg: patch.actual_weight_kg,
+        actual_reps: patch.actual_reps,
+        actual_duration_sec: patch.actual_duration_sec,
+        actual_distance_m: patch.actual_distance_m,
+        rpe: patch.rpe,
+        rir: patch.rir,
+        is_completed: patch.is_completed,
+        completed_at: patch.completed_at,
+        notes: patch.notes,
+      };
+      // Remove undefined keys
+      const cleanPatch = Object.fromEntries(
+        Object.entries(dbPatch).filter(([, v]) => v !== undefined)
+      );
+
+      if (!navigator.onLine) {
+        const q = enqueueSetUpdate({ id: setId, sessionId, patch: cleanPatch });
+        setPendingQueueCount(q.length);
+        setSyncState('offline');
+        return;
+      }
+
+      setSyncState('saving');
+      const { error } = await supabase.from('workout_sets').update(cleanPatch).eq('id', setId);
+      if (error) {
+        const q = enqueueSetUpdate({ id: setId, sessionId, patch: cleanPatch });
+        setPendingQueueCount(q.length);
+        setSyncState(navigator.onLine ? 'error' : 'offline');
+      } else {
+        setSyncState('saved');
+      }
+    },
+    [sessionId]
+  );
+
+  const updateSetField = (
+    exId: string,
+    setId: string,
+    patch: Partial<WorkoutSet>,
+    immediate = false
+  ) => {
+    setExercises((prev) =>
+      prev.map((ex) =>
+        ex.id !== exId
+          ? ex
+          : {
+              ...ex,
+              workout_sets: (ex.workout_sets ?? []).map((s) =>
+                s.id === setId ? { ...s, ...patch } : s
+              ),
+            }
+      )
+    );
+
+    if (immediate) {
+      window.clearTimeout(debounceTimers.current[setId]);
+      persistSetPatch(setId, patch);
+    } else {
+      setSyncState('saving');
+      window.clearTimeout(debounceTimers.current[setId]);
+      debounceTimers.current[setId] = window.setTimeout(() => {
+        persistSetPatch(setId, patch);
+      }, 450);
+    }
+  };
+
+  const toggleSetComplete = (ex: WorkoutExercise, set: WorkoutSet) => {
+    const nextDone = !set.is_completed;
+    // Prefill prescribed defaults if client taps complete without typing
+    const weightKg =
+      set.actual_weight_kg ?? (ex.measurement_type === 'weight_reps' ? set.prescribed_weight_kg : null);
+    const defaultReps = set.prescribed_reps ? parseInt(set.prescribed_reps, 10) || null : null;
+    const reps =
+      set.actual_reps ??
+      (ex.measurement_type === 'weight_reps' || ex.measurement_type === 'bodyweight_reps'
+        ? defaultReps
+        : null);
+    const dur =
+      set.actual_duration_sec ??
+      (ex.measurement_type === 'duration' || ex.measurement_type === 'distance_duration'
+        ? set.prescribed_duration_sec
+        : null);
+    const dist =
+      set.actual_distance_m ??
+      (ex.measurement_type === 'distance_duration' ? set.prescribed_distance_m : null);
+
+    updateSetField(
+      ex.id,
+      set.id,
+      {
+        actual_weight_kg: weightKg,
+        actual_reps: reps,
+        actual_duration_sec: dur,
+        actual_distance_m: dist,
+        is_completed: nextDone,
+        completed_at: nextDone ? new Date().toISOString() : null,
+      },
+      true
+    );
+
+    if (nextDone && ex.prescribed_rest_seconds > 0) {
+      setRestTotalSec(ex.prescribed_rest_seconds);
+      setRestRemainingSec(ex.prescribed_rest_seconds);
+    }
+  };
+
+  const addExtraSet = async (ex: WorkoutExercise) => {
+    if (!sessionId) return;
+    const existing = ex.workout_sets ?? [];
+    const last = existing[existing.length - 1];
+    const nextNum = existing.length + 1;
+
+    const { data, error } = await supabase
+      .from('workout_sets')
+      .insert({
+        workout_exercise_id: ex.id,
+        session_id: sessionId,
+        set_number: nextNum,
+        set_type: 'working',
+        prescribed_reps: last?.prescribed_reps ?? null,
+        prescribed_weight_kg: last?.prescribed_weight_kg ?? ex.prescribed_weight_kg,
+        prescribed_duration_sec: last?.prescribed_duration_sec ?? ex.prescribed_duration_sec,
+        prescribed_distance_m: last?.prescribed_distance_m ?? ex.prescribed_distance_m,
+        actual_weight_kg: last?.actual_weight_kg ?? null,
+        actual_reps: last?.actual_reps ?? null,
+      })
+      .select()
+      .single();
+
+    if (error || !data) {
+      toast.error(error?.message ?? 'Could not add set');
+      return;
+    }
+
+    setExercises((prev) =>
+      prev.map((item) =>
+        item.id === ex.id
+          ? { ...item, workout_sets: [...(item.workout_sets ?? []), data as WorkoutSet] }
+          : item
+      )
+    );
+  };
+
+  const toggleSkipExercise = async (ex: WorkoutExercise) => {
+    const nextSkipped = !ex.is_skipped;
+    setExercises((prev) =>
+      prev.map((item) => (item.id === ex.id ? { ...item, is_skipped: nextSkipped } : item))
+    );
+    await supabase.from('workout_exercises').update({ is_skipped: nextSkipped }).eq('id', ex.id);
+  };
+
+  const allSets = useMemo(() => exercises.flatMap((e) => e.workout_sets ?? []), [exercises]);
+  const liveVolumeKg = useMemo(() => calculateWorkingVolumeKg(allSets), [allSets]);
+  const incompleteWorkingSets = useMemo(
+    () =>
+      exercises
+        .filter((e) => !e.is_skipped)
+        .flatMap((e) => e.workout_sets ?? [])
+        .filter((s) => s.set_type === 'working' && !s.is_completed).length,
+    [exercises]
+  );
+
+  const handleCompleteWorkout = async () => {
+    if (!sessionId) return;
+    setFinishing(true);
+    try {
+      // Flush any queued offline set edits first
+      if (loadOfflineQueue().length > 0) {
+        const res = await flushOfflineQueue();
+        if (res.remaining > 0) {
+          toast.error('You are offline with unsynced sets. Reconnect before finishing.');
+          setFinishing(false);
+          return;
+        }
+      }
+
+      const { data, error } = await supabase.rpc('complete_workout_session', {
+        p_session_id: sessionId,
+        p_client_notes: sessionNotes.trim(),
+      });
+      if (error) throw error;
+
+      supabase.functions.invoke('send-transactional-email').catch(() => {});
+      setFinishModalOpen(false);
+      setSummary(data as CompletionSummary);
+      queryClient.invalidateQueries({ queryKey: ['client-home'] });
+      queryClient.invalidateQueries({ queryKey: ['client-workout-history'] });
+      toast.success('Workout completed and synced!');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to complete workout');
+    } finally {
+      setFinishing(false);
+    }
+  };
+
+  if (sessionQuery.isLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-20" />
+        <Skeleton className="h-64" />
+      </div>
+    );
+  }
+
+  if (sessionQuery.isError || !sessionQuery.data) {
+    return (
+      <ErrorState
+        title="Workout session not found"
+        message={sessionQuery.error?.message}
+        onRetry={() => sessionQuery.refetch()}
+      />
+    );
+  }
+
+  if (summary) {
+    return (
+      <Card className="mx-auto max-w-lg border-primary/30">
+        <CardContent className="space-y-6 p-6 text-center">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-primary text-white shadow-md">
+            <Trophy className="h-8 w-8" />
+          </div>
+          <div>
+            <Badge variant="success" className="mb-2">
+              Workout Complete
+            </Badge>
+            <h1 className="text-2xl font-extrabold">{sessionQuery.data.title}</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Great work! Your trainer has been notified and can now review your sets.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 text-left">
+            <div className="rounded-xl bg-muted p-3.5">
+              <p className="text-xs text-muted-foreground">Duration</p>
+              <p className="text-lg font-extrabold">{formatDuration(summary.duration_seconds)}</p>
+            </div>
+            <div className="rounded-xl bg-muted p-3.5">
+              <p className="text-xs text-muted-foreground">Working Volume</p>
+              <p className="text-lg font-extrabold">
+                {formatVolume(summary.total_volume_kg, unit)}
+              </p>
+            </div>
+            <div className="rounded-xl bg-muted p-3.5">
+              <p className="text-xs text-muted-foreground">Completed Sets / Reps</p>
+              <p className="text-lg font-extrabold">
+                {summary.total_working_sets} sets • {summary.total_reps} reps
+              </p>
+            </div>
+            <div className="rounded-xl bg-primary-soft p-3.5">
+              <p className="text-xs text-primary">Personal Records</p>
+              <p className="text-lg font-extrabold text-primary">
+                {summary.pr_count} new PR{summary.pr_count === 1 ? '' : 's'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button className="flex-1" size="lg" onClick={() => navigate('/client')}>
+              Back to Home
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              className="flex-1"
+              onClick={() => navigate(`/client/workouts/history/${summary.session_id}`)}
+            >
+              View Breakdown
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-4 pb-16">
+      {/* Sticky Active Workout Header */}
+      <div className="sticky top-15 z-20 -mx-4 border-b border-border bg-card/95 px-4 py-3 backdrop-blur-md sm:mx-0 sm:rounded-2xl sm:border">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              asChild
+              aria-label="Pause and exit to workouts"
+              title="Pause and exit — progress is autosaved"
+            >
+              <Link to="/client/workouts">
+                <ArrowLeft className="h-4 w-4" />
+              </Link>
+            </Button>
+            <div>
+              <h1 className="text-base font-extrabold leading-tight">
+                {sessionQuery.data.title}
+              </h1>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="font-mono font-semibold text-foreground">
+                  {formatDuration(elapsedSec)}
+                </span>
+                <span>•</span>
+                <span>{formatVolume(liveVolumeKg, unit)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Visible Sync Status Indicator */}
+            <button
+              type="button"
+              onClick={syncPendingQueue}
+              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/60 px-2.5 py-1 text-[11px] font-semibold"
+              title="Autosave sync status"
+            >
+              {syncState === 'saving' || syncState === 'retrying' ? (
+                <>
+                  <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                  <span>{syncState === 'retrying' ? 'Retrying...' : 'Saving...'}</span>
+                </>
+              ) : syncState === 'offline' ? (
+                <>
+                  <CloudOff className="h-3 w-3 text-amber-600" />
+                  <span className="text-amber-700 dark:text-amber-300">
+                    Offline ({pendingQueueCount})
+                  </span>
+                </>
+              ) : syncState === 'error' ? (
+                <>
+                  <RefreshCw className="h-3 w-3 text-destructive" />
+                  <span className="text-destructive">Retry ({pendingQueueCount})</span>
+                </>
+              ) : (
+                <>
+                  <Cloud className="h-3 w-3 text-emerald-600" />
+                  <span className="text-emerald-700 dark:text-emerald-400">Saved</span>
+                </>
+              )}
+            </button>
+
+            <Button
+              size="sm"
+              onClick={() => {
+                if (incompleteWorkingSets > 0) {
+                  setFinishModalOpen(true);
+                } else {
+                  handleCompleteWorkout();
+                }
+              }}
+              disabled={finishing}
+            >
+              <CheckCircle2 className="h-4 w-4" /> Finish
+            </Button>
+          </div>
+        </div>
+
+        {/* Rest Timer Banner */}
+        {restRemainingSec > 0 && (
+          <div className="mt-2.5 flex items-center justify-between rounded-xl bg-primary px-3.5 py-2 text-white">
+            <div className="flex items-center gap-2">
+              <Timer className="h-4 w-4" />
+              <span className="text-xs font-semibold">Rest Timer</span>
+              <span className="font-mono text-base font-extrabold">
+                {formatDuration(restRemainingSec)}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setRestRemainingSec((s) => s + 15)}
+                className="rounded-lg bg-white/20 px-2 py-1 text-xs font-bold hover:bg-white/30 cursor-pointer"
+              >
+                +15s
+              </button>
+              <button
+                type="button"
+                onClick={() => setRestRemainingSec(0)}
+                className="rounded-lg bg-white/20 px-2 py-1 text-xs font-bold hover:bg-white/30 cursor-pointer"
+              >
+                Skip
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Exercise Cards */}
+      {exercises.map((ex) => {
+        const prevText = ex.exercise_id ? prevPerfQuery.data?.[ex.exercise_id] : null;
+        return (
+          <Card key={ex.id} className={ex.is_skipped ? 'opacity-60' : undefined}>
+            <CardHeader className="pb-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {ex.superset_group && (
+                      <Badge variant="default">Superset {ex.superset_group}</Badge>
+                    )}
+                    <CardTitle className="text-base">{ex.exercise_name}</CardTitle>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Target: {ex.prescribed_sets}×
+                    {formatRepRange(ex.prescribed_rep_min, ex.prescribed_rep_max)}
+                    {ex.prescribed_weight_kg
+                      ? ` @ ${formatWeight(ex.prescribed_weight_kg, unit)}`
+                      : ''}
+                    {ex.prescribed_rest_seconds ? ` • ${ex.prescribed_rest_seconds}s rest` : ''}
+                    {ex.prescribed_tempo ? ` • Tempo ${ex.prescribed_tempo}` : ''}
+                  </p>
+                  {prevText && (
+                    <p className="mt-0.5 text-xs font-semibold text-primary">
+                      Previous best: {prevText}
+                    </p>
+                  )}
+                  {ex.prescribed_notes && (
+                    <p className="mt-1 rounded-lg bg-muted/70 px-2.5 py-1.5 text-xs text-foreground">
+                      Coach cue: {ex.prescribed_notes}
+                    </p>
+                  )}
+                </div>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => toggleSkipExercise(ex)}
+                >
+                  <SkipForward className="h-3.5 w-3.5" />
+                  {ex.is_skipped ? 'Unskip' : 'Skip'}
+                </Button>
+              </div>
+            </CardHeader>
+
+            {!ex.is_skipped && (
+              <CardContent className="space-y-2.5">
+                {(ex.workout_sets ?? []).map((set) => {
+                  const weightDisplay = kgToDisplay(set.actual_weight_kg, unit);
+                  const step = unit === 'lb' ? 5 : 2.5;
+
+                  return (
+                    <div
+                      key={set.id}
+                      className={`rounded-2xl border p-3 transition-colors ${
+                        set.is_completed
+                          ? 'border-emerald-500/40 bg-emerald-500/8'
+                          : 'border-border bg-background/60'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        {/* Set Badge */}
+                        <div className="flex w-11 shrink-0 flex-col items-center">
+                          <span className="text-xs font-extrabold text-foreground">
+                            {set.set_type === 'warmup' ? 'W' : `#${set.set_number}`}
+                          </span>
+                          {set.prescribed_reps && (
+                            <span className="text-[10px] text-muted-foreground">
+                              {set.prescribed_reps}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Weight Controls (weighted exercises) */}
+                        {ex.measurement_type === 'weight_reps' && (
+                          <div className="flex flex-1 min-w-[132px] items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label="Decrease weight"
+                              onClick={() => {
+                                const current =
+                                  weightDisplay ??
+                                  kgToDisplay(set.prescribed_weight_kg, unit) ??
+                                  0;
+                                const next = Math.max(0, current - step);
+                                updateSetField(ex.id, set.id, {
+                                  actual_weight_kg: displayToKg(next, unit),
+                                });
+                              }}
+                              className="flex h-11 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card hover:bg-muted cursor-pointer"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <div className="relative flex-1">
+                              <Input
+                                type="number"
+                                inputMode="decimal"
+                                step="0.5"
+                                min={0}
+                                aria-label={`Set ${set.set_number} weight in ${unit}`}
+                                value={weightDisplay ?? ''}
+                                placeholder={
+                                  set.prescribed_weight_kg
+                                    ? String(kgToDisplay(set.prescribed_weight_kg, unit))
+                                    : unit
+                                }
+                                onChange={(e) =>
+                                  updateSetField(ex.id, set.id, {
+                                    actual_weight_kg:
+                                      e.target.value === ''
+                                        ? null
+                                        : displayToKg(Number(e.target.value), unit),
+                                  })
+                                }
+                                className="h-11 pr-7 text-center font-bold"
+                              />
+                              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
+                                {unit}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              aria-label="Increase weight"
+                              onClick={() => {
+                                const current =
+                                  weightDisplay ??
+                                  kgToDisplay(set.prescribed_weight_kg, unit) ??
+                                  0;
+                                updateSetField(ex.id, set.id, {
+                                  actual_weight_kg: displayToKg(current + step, unit),
+                                });
+                              }}
+                              className="flex h-11 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card hover:bg-muted cursor-pointer"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Reps Input */}
+                        {(ex.measurement_type === 'weight_reps' ||
+                          ex.measurement_type === 'bodyweight_reps') && (
+                          <div className="relative w-24 shrink-0">
+                            <Input
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              aria-label={`Set ${set.set_number} reps`}
+                              value={set.actual_reps ?? ''}
+                              placeholder={set.prescribed_reps ?? 'Reps'}
+                              onChange={(e) =>
+                                updateSetField(ex.id, set.id, {
+                                  actual_reps:
+                                    e.target.value === '' ? null : Number(e.target.value),
+                                })
+                              }
+                              className="h-11 pr-9 text-center font-bold"
+                            />
+                            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
+                              reps
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Duration Input */}
+                        {(ex.measurement_type === 'duration' ||
+                          ex.measurement_type === 'distance_duration') && (
+                          <div className="relative flex-1 min-w-[100px]">
+                            <Input
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              aria-label={`Set ${set.set_number} duration in seconds`}
+                              value={set.actual_duration_sec ?? ''}
+                              placeholder={
+                                set.prescribed_duration_sec
+                                  ? String(set.prescribed_duration_sec)
+                                  : 'Sec'
+                              }
+                              onChange={(e) =>
+                                updateSetField(ex.id, set.id, {
+                                  actual_duration_sec:
+                                    e.target.value === '' ? null : Number(e.target.value),
+                                })
+                              }
+                              className="h-11 pr-9 text-center font-bold"
+                            />
+                            <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
+                              sec
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Distance Input */}
+                        {ex.measurement_type === 'distance_duration' && (
+                          <div className="relative flex-1 min-w-[100px]">
+                            <Input
+                              type="number"
+                              inputMode="decimal"
+                              min={0}
+                              aria-label={`Set ${set.set_number} distance in meters`}
+                              value={set.actual_distance_m ?? ''}
+                              placeholder={
+                                set.prescribed_distance_m
+                                  ? String(set.prescribed_distance_m)
+                                  : 'Meters'
+                              }
+                              onChange={(e) =>
+                                updateSetField(ex.id, set.id, {
+                                  actual_distance_m:
+                                    e.target.value === '' ? null : Number(e.target.value),
+                                })
+                              }
+                              className="h-11 pr-8 text-center font-bold"
+                            />
+                            <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
+                              m
+                            </span>
+                          </div>
+                        )}
+
+                        {/* RPE quick input */}
+                        <div className="relative w-18 shrink-0">
+                          <Input
+                            type="number"
+                            inputMode="decimal"
+                            min={1}
+                            max={10}
+                            step="0.5"
+                            aria-label={`Set ${set.set_number} RPE`}
+                            value={set.rpe ?? ''}
+                            placeholder="RPE"
+                            onChange={(e) =>
+                              updateSetField(ex.id, set.id, {
+                                rpe: e.target.value === '' ? null : Number(e.target.value),
+                              })
+                            }
+                            className="h-11 text-center text-xs"
+                          />
+                        </div>
+
+                        {/* Big One-Handed Complete Button */}
+                        <button
+                          type="button"
+                          onClick={() => toggleSetComplete(ex, set)}
+                          aria-label={
+                            set.is_completed
+                              ? `Mark set ${set.set_number} incomplete`
+                              : `Complete set ${set.set_number}`
+                          }
+                          className={`flex h-11 w-12 shrink-0 items-center justify-center rounded-xl font-bold transition-all cursor-pointer ${
+                            set.is_completed
+                              ? 'bg-emerald-600 text-white shadow-xs'
+                              : 'border border-border bg-card text-muted-foreground hover:border-primary hover:text-primary'
+                          }`}
+                        >
+                          <Check className="h-5 w-5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                <div className="flex items-center justify-between pt-1">
+                  <Button type="button" variant="soft" size="sm" onClick={() => addExtraSet(ex)}>
+                    <Plus className="h-3.5 w-3.5" /> Add Set
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      const sec = ex.prescribed_rest_seconds || 90;
+                      setRestTotalSec(sec);
+                      setRestRemainingSec(sec);
+                    }}
+                  >
+                    <Timer className="h-3.5 w-3.5" /> Rest ({ex.prescribed_rest_seconds || restTotalSec}s)
+                  </Button>
+                </div>
+              </CardContent>
+            )}
+          </Card>
+        );
+      })}
+
+      {/* Session Notes & Actions */}
+      <Card>
+        <CardContent className="space-y-4 p-4">
+          <div className="space-y-1.5">
+            <label htmlFor="session-notes" className="text-xs font-semibold text-muted-foreground">
+              Workout notes for your trainer (optional)
+            </label>
+            <Textarea
+              id="session-notes"
+              value={sessionNotes}
+              onChange={(e) => setSessionNotes(e.target.value)}
+              placeholder="How did energy, form, and weight feel today?"
+              className="min-h-[70px]"
+            />
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button
+              variant="outline"
+              className="flex-1"
+              size="lg"
+              onClick={() => {
+                toast.info('Workout paused — resume anytime from Home or Workouts');
+                navigate('/client');
+              }}
+            >
+              <Pause className="h-4 w-4" /> Pause &amp; Exit
+            </Button>
+            <Button
+              className="flex-1"
+              size="lg"
+              disabled={finishing}
+              onClick={() => {
+                if (incompleteWorkingSets > 0) {
+                  setFinishModalOpen(true);
+                } else {
+                  handleCompleteWorkout();
+                }
+              }}
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              {finishing ? 'Finishing...' : 'Complete Workout'}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Confirm Incomplete Sets Modal */}
+      <Dialog open={finishModalOpen} onOpenChange={setFinishModalOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Finish with incomplete sets?</DialogTitle>
+            <DialogDescription>
+              You still have <strong>{incompleteWorkingSets}</strong> incomplete working set
+              {incompleteWorkingSets === 1 ? '' : 's'}. You can finish now and save only your
+              completed sets, or go back and finish them.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setFinishModalOpen(false)}>
+              Keep logging
+            </Button>
+            <Button onClick={handleCompleteWorkout} disabled={finishing}>
+              {finishing ? 'Completing...' : 'Finish Workout Anyway'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
