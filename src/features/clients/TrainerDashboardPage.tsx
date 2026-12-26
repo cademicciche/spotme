@@ -165,7 +165,7 @@ export function TrainerDashboardPage() {
                 {data!.upcomingAppointments.map((appt) => (
                   <div
                     key={appt.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-border p-3.5"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-card-line bg-layer p-3.5 transition-colors hover:bg-layer-hover"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <UserAvatar
@@ -216,7 +216,7 @@ export function TrainerDashboardPage() {
                   <Link
                     key={session.id}
                     to={`/trainer/clients/${session.client_id}?session=${session.id}`}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-border p-3.5 transition-colors hover:border-primary/40 hover:bg-muted/40"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-card-line bg-layer p-3.5 transition-colors hover:border-primary/40 hover:bg-layer-hover"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <UserAvatar
@@ -265,16 +265,16 @@ function StatCard({
   to: string;
 }) {
   return (
-    <Link to={to} className="group">
-      <Card className="transition-all hover:border-primary/40 hover:shadow-sm">
-        <CardContent className="flex items-center justify-between p-5">
+    <Link to={to} className="group block focus:outline-hidden">
+      <Card className="transition-all hover:border-primary/40 hover:shadow-xs">
+        <CardContent className="flex items-center justify-between p-4 md:p-5">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground-1">
               {label}
             </p>
-            <p className="mt-1.5 text-3xl font-extrabold text-foreground">{value}</p>
+            <p className="mt-1.5 text-2xl font-extrabold text-foreground sm:text-3xl">{value}</p>
           </div>
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-soft">
+          <div className="inline-flex size-11 items-center justify-center rounded-lg border border-primary/15 bg-primary/10">
             {icon}
           </div>
         </CardContent>

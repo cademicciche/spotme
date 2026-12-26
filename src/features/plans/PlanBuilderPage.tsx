@@ -116,7 +116,7 @@ function SortableExerciseRow({
     <div
       ref={setNodeRef}
       style={style}
-      className="rounded-xl border border-border bg-card p-3.5 shadow-2xs"
+      className="rounded-xl border border-layer-line bg-layer p-3.5 shadow-2xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -720,7 +720,7 @@ export function PlanBuilderPage() {
           </div>
 
           {!isNew && (
-            <div className="grid gap-4 rounded-xl border border-border bg-muted/40 p-3.5 sm:grid-cols-2">
+            <div className="grid gap-4 rounded-lg border border-line-2 bg-surface/60 p-3.5 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label htmlFor="change-notes" className="text-xs">
                   Version change notes
@@ -730,7 +730,7 @@ export function PlanBuilderPage() {
                   value={changeNotes}
                   onChange={(e) => setChangeNotes(e.target.value)}
                   placeholder="e.g. Increased squat working sets to 4"
-                  className="h-9"
+                  className="py-2"
                 />
               </div>
               <label className="flex items-center gap-2.5 self-end pb-1 text-xs font-medium text-foreground cursor-pointer">
@@ -738,7 +738,7 @@ export function PlanBuilderPage() {
                   type="checkbox"
                   checked={updateActiveAssignments}
                   onChange={(e) => setUpdateActiveAssignments(e.target.checked)}
-                  className="h-4 w-4 accent-primary"
+                  className="size-4 shrink-0 rounded-sm border-input text-primary focus:ring-primary"
                 />
                 Apply this new version to future workouts for active assigned clients (completed
                 history stays immutable)
@@ -913,13 +913,13 @@ export function PlanBuilderPage() {
               className="pl-10"
             />
           </div>
-          <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
+          <div className="hs-scrollbar max-h-80 space-y-1.5 overflow-y-auto pe-1">
             {pickerExercises.map((ex) => (
               <button
                 key={ex.id}
                 type="button"
                 onClick={() => pickerDayId && addExerciseToDay(pickerDayId, ex)}
-                className="flex w-full items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-left transition-colors hover:border-primary hover:bg-primary-soft/50 cursor-pointer"
+                className="flex w-full items-center justify-between rounded-lg border border-layer-line bg-layer px-3.5 py-2.5 text-left transition-colors hover:border-primary hover:bg-primary/5 cursor-pointer"
               >
                 <div>
                   <p className="text-sm font-semibold text-foreground">{ex.name}</p>

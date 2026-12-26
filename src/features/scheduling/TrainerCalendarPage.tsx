@@ -848,7 +848,7 @@ export function TrainerCalendarPage() {
 
               <div className="space-y-4">
                 {(selectedAppt.location || selectedAppt.meeting_url) && (
-                  <div className="rounded-xl bg-muted/60 p-3 text-xs space-y-1">
+                  <div className="space-y-1 rounded-lg bg-surface p-3 text-xs">
                     {selectedAppt.location && <p>Location: {selectedAppt.location}</p>}
                     {selectedAppt.meeting_url && (
                       <a
@@ -865,7 +865,7 @@ export function TrainerCalendarPage() {
 
                 {selectedAppt.status === 'scheduled' && (
                   <>
-                    <div className="space-y-2 rounded-xl border border-border p-3">
+                    <div className="space-y-2 rounded-lg border border-line-2 p-3">
                       <p className="flex items-center gap-1.5 text-xs font-bold">
                         <Clock className="h-3.5 w-3.5 text-primary" /> Reschedule
                       </p>
@@ -930,7 +930,7 @@ export function TrainerCalendarPage() {
                 )}
 
                 {/* Private Trainer Note */}
-                <div className="border-t border-border pt-3 space-y-2">
+                <div className="space-y-2 border-t border-overlay-divider pt-3">
                   <Label className="flex items-center gap-1.5 text-xs">
                     <Lock className="h-3.5 w-3.5 text-primary" /> Private trainer note (hidden from
                     client)

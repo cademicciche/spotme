@@ -35,16 +35,16 @@ export function ClientLayout() {
   });
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur-md safe-top">
+    <div className="flex min-h-dvh flex-col bg-background-1 text-foreground">
+      {/* Preline Sticky Header Navbar */}
+      <header className="sticky top-0 z-30 border-b border-navbar-line bg-navbar/95 backdrop-blur-md safe-top">
         <div className="mx-auto flex h-15 max-w-5xl items-center justify-between px-4 sm:px-6">
-          <Link to="/client" className="flex items-center gap-2">
+          <Link to="/client" className="flex items-center gap-x-2 focus:outline-hidden">
             <BrandLogo variant="lockup" size="sm" />
           </Link>
 
           {/* Desktop Horizontal Nav */}
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Client navigation">
+          <nav className="hidden items-center gap-x-1 md:flex" aria-label="Client navigation">
             {CLIENT_TABS.map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
@@ -52,36 +52,40 @@ export function ClientLayout() {
                 end={end}
                 className={({ isActive }) =>
                   cn(
-                    'flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition-colors',
+                    'flex items-center gap-x-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus:outline-hidden',
                     isActive
-                      ? 'bg-primary-soft text-primary'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                      ? 'bg-navbar-nav-active font-semibold text-primary'
+                      : 'text-navbar-nav-foreground hover:bg-navbar-nav-hover hover:text-foreground'
                   )
                 }
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="size-4" />
                 {label}
               </NavLink>
             ))}
           </nav>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-x-1.5">
             <Button
               variant="ghost"
               size="icon-sm"
               onClick={toggleTheme}
               aria-label="Toggle theme"
             >
-              {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {resolvedTheme === 'dark' ? (
+                <Sun className="size-4" />
+              ) : (
+                <Moon className="size-4" />
+              )}
             </Button>
             <Link
               to="/client/notifications"
-              className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl text-foreground hover:bg-muted"
+              className="relative inline-flex size-8.5 items-center justify-center rounded-lg text-foreground hover:bg-navbar-nav-hover"
               aria-label="Notifications"
             >
-              <Bell className="h-4.5 w-4.5" />
+              <Bell className="size-4" />
               {unreadCount > 0 && (
-                <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-white">
+                <span className="absolute end-1 top-1 inline-flex size-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               )}
@@ -98,7 +102,7 @@ export function ClientLayout() {
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile client navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-card/95 backdrop-blur-md md:hidden safe-bottom"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-navbar-line bg-navbar/95 backdrop-blur-md md:hidden safe-bottom"
       >
         <div className="mx-auto grid max-w-lg grid-cols-5">
           {CLIENT_TABS.map(({ to, label, icon: Icon, end }) => (
@@ -108,12 +112,12 @@ export function ClientLayout() {
               end={end}
               className={({ isActive }) =>
                 cn(
-                  'flex flex-col items-center justify-center gap-0.5 py-2.5 text-[11px] font-semibold transition-colors',
-                  isActive ? 'text-primary' : 'text-muted-foreground'
+                  'flex flex-col items-center justify-center gap-0.5 py-2.5 text-[11px] font-medium transition-colors',
+                  isActive ? 'font-semibold text-primary' : 'text-navbar-nav-foreground'
                 )
               }
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="size-5" />
               <span>{label}</span>
             </NavLink>
           ))}

@@ -1,18 +1,63 @@
 import * as React from 'react';
-import * as TabsPrimitive from '@radix-ui/react-tabs';
-import * as SwitchPrimitive from '@radix-ui/react-switch';
 import { cn } from '@/lib/utils';
 
-export const Tabs = TabsPrimitive.Root;
+interface TabsContextValue {
+  value: string;
+  setValue: (next: string) => void;
+  baseId: string;
+}
 
-export function TabsList({
+const TabsContext = React.createContext<TabsContextValue | null>(null);
+
+function useTabsContext() {
+  const ctx = React.useContext(TabsContext);
+  if (!ctx) throw new Error('Tabs components must be rendered inside <Tabs>');
+  return ctx;
+}
+
+export interface TabsProps extends React.HTMLAttributes<HTMLDivElement> {
+  defaultValue?: string;
+  value?: string;
+  onValueChange?: (value: string) => void;
+}
+
+export function Tabs({
+  defaultValue = '',
+  value: controlledValue,
+  onValueChange,
   className,
+  children,
   ...props
-}: React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>) {
+}: TabsProps) {
+  const [uncontrolledValue, setUncontrolledValue] = React.useState(defaultValue);
+  const isControlled = controlledValue !== undefined;
+  const value = isControlled ? controlledValue : uncontrolledValue;
+  const baseId = React.useId();
+
+  const setValue = React.useCallback(
+    (next: string) => {
+      if (!isControlled) setUncontrolledValue(next);
+      onValueChange?.(next);
+    },
+    [isControlled, onValueChange]
+  );
+
   return (
-    <TabsPrimitive.List
+    <TabsContext.Provider value={{ value, setValue, baseId }}>
+      <div className={cn('w-full', className)} {...props}>
+        {children}
+      </div>
+    </TabsContext.Provider>
+  );
+}
+
+export function TabsList({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      role="tablist"
+      aria-orientation="horizontal"
       className={cn(
-        'inline-flex h-10 items-center rounded-xl bg-muted p-1 text-muted-foreground',
+        'inline-flex items-center gap-x-1 rounded-lg bg-surface p-1 text-muted-foreground-1',
         className
       )}
       {...props}
@@ -20,14 +65,31 @@ export function TabsList({
   );
 }
 
-export function TabsTrigger({
-  className,
-  ...props
-}: React.ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>) {
+export interface TabsTriggerProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  value: string;
+}
+
+export function TabsTrigger({ value, className, onClick, ...props }: TabsTriggerProps) {
+  const { value: activeValue, setValue, baseId } = useTabsContext();
+  const isActive = activeValue === value;
+
   return (
-    <TabsPrimitive.Trigger
+    <button
+      type="button"
+      role="tab"
+      id={`${baseId}-tab-${value}`}
+      aria-selected={isActive}
+      aria-controls={`${baseId}-panel-${value}`}
+      data-state={isActive ? 'active' : 'inactive'}
+      onClick={(e) => {
+        onClick?.(e);
+        setValue(value);
+      }}
       className={cn(
-        'inline-flex items-center justify-center whitespace-nowrap rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-all cursor-pointer data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-2xs',
+        'inline-flex items-center justify-center gap-x-2 whitespace-nowrap rounded-md px-3.5 py-2 text-sm font-medium transition-all focus:outline-hidden cursor-pointer',
+        isActive
+          ? 'bg-layer text-primary shadow-2xs font-semibold'
+          : 'text-muted-foreground-1 hover:text-foreground',
         className
       )}
       {...props}
@@ -35,26 +97,65 @@ export function TabsTrigger({
   );
 }
 
-export function TabsContent({
-  className,
-  ...props
-}: React.ComponentPropsWithoutRef<typeof TabsPrimitive.Content>) {
-  return <TabsPrimitive.Content className={cn('mt-4 focus:outline-none', className)} {...props} />;
+export interface TabsContentProps extends React.HTMLAttributes<HTMLDivElement> {
+  value: string;
+}
+
+export function TabsContent({ value, className, ...props }: TabsContentProps) {
+  const { value: activeValue, baseId } = useTabsContext();
+  if (activeValue !== value) return null;
+
+  return (
+    <div
+      role="tabpanel"
+      id={`${baseId}-panel-${value}`}
+      aria-labelledby={`${baseId}-tab-${value}`}
+      className={cn('mt-4 focus:outline-hidden', className)}
+      {...props}
+    />
+  );
+}
+
+export interface SwitchProps
+  extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'onChange'> {
+  checked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
 }
 
 export function Switch({
+  checked = false,
+  onCheckedChange,
+  disabled,
   className,
+  id,
+  'aria-label': ariaLabel,
   ...props
-}: React.ComponentPropsWithoutRef<typeof SwitchPrimitive.Root>) {
+}: SwitchProps) {
+  const autoId = React.useId();
+  const inputId = id ?? autoId;
+
   return (
-    <SwitchPrimitive.Root
+    <label
+      htmlFor={inputId}
       className={cn(
-        'peer inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent bg-muted transition-colors data-[state=checked]:bg-primary disabled:cursor-not-allowed disabled:opacity-50',
+        'relative inline-block h-6 w-11 shrink-0 cursor-pointer',
+        disabled && 'pointer-events-none opacity-50',
         className
       )}
-      {...props}
     >
-      <SwitchPrimitive.Thumb className="pointer-events-none block h-5 w-5 rounded-full bg-white shadow-sm transition-transform data-[state=checked]:translate-x-5 data-[state=unchecked]:translate-x-0" />
-    </SwitchPrimitive.Root>
+      <input
+        id={inputId}
+        type="checkbox"
+        role="switch"
+        checked={checked}
+        disabled={disabled}
+        aria-label={ariaLabel}
+        onChange={(e) => onCheckedChange?.(e.target.checked)}
+        className="peer sr-only"
+        {...props}
+      />
+      <span className="absolute inset-0 rounded-full bg-surface-1 transition-colors duration-200 ease-in-out peer-checked:bg-primary-checked peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 peer-focus-visible:ring-offset-2" />
+      <span className="absolute start-0.5 top-1/2 size-5 -translate-y-1/2 rounded-full bg-switch shadow-xs transition-transform duration-200 ease-in-out peer-checked:translate-x-full" />
+    </label>
   );
 }

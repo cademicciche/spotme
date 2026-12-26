@@ -5,9 +5,16 @@ import type { UserRole } from '@/types/database';
 
 export function FullScreenLoader() {
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background px-6">
-      <BrandLogo variant="icon" size="xl" className="animate-pulse shadow-md" />
-      <p className="text-sm font-medium text-muted-foreground">Loading SpotMe...</p>
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background-1 px-6">
+      <BrandLogo variant="icon" size="xl" className="shadow-md" />
+      <div className="flex items-center gap-2.5 text-sm font-medium text-muted-foreground-1">
+        <span
+          className="inline-block size-4 animate-spin rounded-full border-2 border-current border-t-transparent text-primary"
+          role="status"
+          aria-label="loading"
+        />
+        <span>Loading SpotMe...</span>
+      </div>
     </div>
   );
 }

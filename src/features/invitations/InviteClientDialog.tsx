@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Alert } from '@/components/ui/feedback';
 import { Input, Label, NativeSelect } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getAppOrigin, supabase } from '@/lib/supabase';
@@ -110,13 +111,12 @@ export function InviteClientDialog({ open, onOpenChange }: InviteClientDialogPro
 
         {createdLink ? (
           <div className="space-y-4">
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-800 dark:text-emerald-300">
-              <p className="font-semibold">Invitation ready for {name}</p>
+            <Alert variant="success" title={`Invitation ready for ${name}`}>
               <p className="mt-1 text-xs opacity-90">
                 Save or share this link now. For security, the raw token is never stored in plain
                 text after creation (you can always resend to generate a new link).
               </p>
-            </div>
+            </Alert>
             <div className="space-y-1.5">
               <Label>Unique invitation link</Label>
               <div className="flex gap-2">
@@ -204,12 +204,12 @@ export function InviteLinkCopyBanner({
   };
 
   return (
-    <div className="mb-4 flex flex-col gap-2 rounded-2xl border border-primary/30 bg-primary-soft/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mb-4 flex flex-col gap-3 rounded-xl border border-primary/25 bg-primary/10 p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-          <Link2 className="h-4 w-4 text-primary" /> Fresh invitation link generated
+          <Link2 className="size-4 text-primary" /> Fresh invitation link generated
         </p>
-        <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{link}</p>
+        <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground-1">{link}</p>
       </div>
       <div className="flex shrink-0 gap-2">
         <Button size="sm" onClick={handleCopy}>

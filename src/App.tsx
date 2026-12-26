@@ -30,6 +30,7 @@ import { ClientProgressPage } from '@/features/analytics/ClientProgressPage';
 import { NotificationsPage } from '@/features/notifications/NotificationsPage';
 import { SettingsAndProfilePage } from '@/pages/SettingsAndProfilePage';
 import { ThemeProvider } from '@/hooks/useTheme';
+import { PrelineScript } from '@/components/PrelineScript';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -46,6 +47,7 @@ export function App() {
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <BrowserRouter>
+            <PrelineScript />
             <Routes>
               {/* Public auth & invitation routes */}
               <Route path="/" element={<RootRedirect />} />

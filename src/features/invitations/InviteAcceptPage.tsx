@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Label } from '@/components/ui/input';
-import { Skeleton, UserAvatar } from '@/components/ui/feedback';
+import { Alert, Skeleton, UserAvatar } from '@/components/ui/feedback';
 import { useAuth } from '@/features/auth/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { getFriendlyErrorMessage } from '@/lib/utils';
@@ -130,7 +130,7 @@ export function InviteAcceptPage() {
     user.email?.toLowerCase().trim() === preview.invitee_email.toLowerCase().trim();
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-10">
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-background-1 px-4 py-10">
       <div className="mb-6">
         <BrandLogo variant="lockup" size="lg" />
       </div>
@@ -207,20 +207,19 @@ export function InviteAcceptPage() {
 
             <CardContent className="space-y-5">
               {preview.initial_plan_name && (
-                <div className="flex items-center gap-3 rounded-xl border border-primary/20 bg-primary-soft/60 p-3.5 text-sm">
-                  <ClipboardList className="h-5 w-5 shrink-0 text-primary" />
-                  <div>
-                    <p className="font-semibold text-foreground">Initial plan included</p>
-                    <p className="text-xs text-muted-foreground">{preview.initial_plan_name}</p>
-                  </div>
-                </div>
+                <Alert
+                  variant="primary"
+                  icon={<ClipboardList className="size-5 text-primary" />}
+                  title="Initial plan included"
+                >
+                  <p className="text-xs text-muted-foreground-1">{preview.initial_plan_name}</p>
+                </Alert>
               )}
 
               {error && (
-                <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
-                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{error}</span>
-                </div>
+                <Alert variant="destructive" icon={<ShieldAlert className="size-4" />}>
+                  {error}
+                </Alert>
               )}
 
               {user ? (
@@ -264,14 +263,14 @@ export function InviteAcceptPage() {
                 )
               ) : (
                 <>
-                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-surface p-1">
                     <button
                       type="button"
                       onClick={() => setMode('signup')}
-                      className={`rounded-lg py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`rounded-md py-2 text-xs font-medium transition-all cursor-pointer ${
                         mode === 'signup'
-                          ? 'bg-card text-primary shadow-2xs'
-                          : 'text-muted-foreground'
+                          ? 'bg-layer font-semibold text-primary shadow-2xs'
+                          : 'text-muted-foreground-1 hover:text-foreground'
                       }`}
                     >
                       New to SpotMe
@@ -279,10 +278,10 @@ export function InviteAcceptPage() {
                     <button
                       type="button"
                       onClick={() => setMode('signin')}
-                      className={`rounded-lg py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`rounded-md py-2 text-xs font-medium transition-all cursor-pointer ${
                         mode === 'signin'
-                          ? 'bg-card text-primary shadow-2xs'
-                          : 'text-muted-foreground'
+                          ? 'bg-layer font-semibold text-primary shadow-2xs'
+                          : 'text-muted-foreground-1 hover:text-foreground'
                       }`}
                     >
                       Existing account

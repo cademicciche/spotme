@@ -4,7 +4,7 @@ import { cn, getInitials } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn('animate-pulse rounded-xl bg-muted', className)} />;
+  return <div className={cn('animate-pulse rounded-xl bg-surface', className)} />;
 }
 
 export function UserAvatar({
@@ -19,9 +19,9 @@ export function UserAvatar({
   className?: string;
 }) {
   const sizes = {
-    sm: 'h-8 w-8 text-xs',
-    md: 'h-10 w-10 text-sm',
-    lg: 'h-14 w-14 text-base',
+    sm: 'size-8 text-xs',
+    md: 'size-10 text-sm',
+    lg: 'size-14 text-base',
   };
 
   if (avatarUrl) {
@@ -29,22 +29,26 @@ export function UserAvatar({
       <img
         src={avatarUrl}
         alt={name}
-        className={cn('rounded-full object-cover border border-border shrink-0', sizes[size], className)}
+        className={cn(
+          'shrink-0 rounded-full border border-layer-line object-cover shadow-2xs',
+          sizes[size],
+          className
+        )}
       />
     );
   }
 
   return (
-    <div
+    <span
       aria-hidden="true"
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-full bg-primary-soft font-bold text-primary',
+        'inline-flex shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10 font-semibold text-primary',
         sizes[size],
         className
       )}
     >
       {getInitials(name)}
-    </div>
+    </span>
   );
 }
 
@@ -64,17 +68,17 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/60 px-6 py-12 text-center',
+        'flex flex-col items-center justify-center rounded-xl border border-dashed border-line-3 bg-card px-6 py-10 text-center',
         className
       )}
     >
       {icon && (
-        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-soft text-primary">
+        <div className="mb-3 inline-flex size-12 items-center justify-center rounded-xl border border-primary/15 bg-primary/10 text-primary">
           {icon}
         </div>
       )}
       <h3 className="text-base font-bold text-foreground">{title}</h3>
-      <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>
+      <p className="mt-1 max-w-sm text-sm text-muted-foreground-1">{description}</p>
       {action && <div className="mt-5">{action}</div>}
     </div>
   );
@@ -90,17 +94,58 @@ export function ErrorState({
   onRetry?: () => void;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-destructive/30 bg-destructive/5 px-6 py-10 text-center">
-      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-destructive/12 text-destructive">
-        <AlertTriangle className="h-5 w-5" />
+    <div
+      role="alert"
+      className="flex flex-col items-center justify-center rounded-xl border border-red-500/25 bg-red-500/10 px-6 py-10 text-center"
+    >
+      <div className="mb-3 inline-flex size-11 items-center justify-center rounded-lg bg-red-500/15 text-destructive">
+        <AlertTriangle className="size-5" />
       </div>
       <h3 className="text-base font-bold text-foreground">{title}</h3>
-      {message && <p className="mt-1 max-w-md text-sm text-muted-foreground">{message}</p>}
+      {message && <p className="mt-1 max-w-md text-sm text-muted-foreground-1">{message}</p>}
       {onRetry && (
         <Button variant="outline" size="sm" className="mt-4" onClick={onRetry}>
-          <RefreshCw className="h-4 w-4" /> Try again
+          <RefreshCw className="size-4" /> Try again
         </Button>
       )}
+    </div>
+  );
+}
+
+export function Alert({
+  variant = 'primary',
+  icon,
+  title,
+  children,
+  className,
+}: {
+  variant?: 'primary' | 'destructive' | 'warning' | 'success';
+  icon?: ReactNode;
+  title?: string;
+  children?: ReactNode;
+  className?: string;
+}) {
+  const styles = {
+    primary: 'border-primary/25 bg-primary/10 text-foreground',
+    destructive: 'border-red-500/25 bg-red-500/10 text-red-700 dark:text-red-300',
+    warning: 'border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200',
+    success: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
+  };
+
+  return (
+    <div
+      role="alert"
+      className={cn(
+        'flex items-start gap-3 rounded-lg border p-4 text-sm',
+        styles[variant],
+        className
+      )}
+    >
+      {icon && <div className="mt-0.5 shrink-0">{icon}</div>}
+      <div className="min-w-0 flex-1">
+        {title && <p className="font-semibold">{title}</p>}
+        {children}
+      </div>
     </div>
   );
 }
@@ -115,10 +160,10 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mb-6 flex flex-col gap-3 border-b border-line-2 pb-5 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight text-foreground">{title}</h1>
-        {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+        {description && <p className="mt-1 text-sm text-muted-foreground-1">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>

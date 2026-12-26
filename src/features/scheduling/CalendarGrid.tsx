@@ -126,15 +126,17 @@ export function CalendarGrid({
             </span>
           </div>
 
-          <div className="inline-flex rounded-xl bg-muted p-1">
+          <div className="inline-flex rounded-lg bg-surface p-1">
             {(['day', 'week', 'month'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => onViewChange(m)}
                 className={cn(
-                  'rounded-lg px-3 py-1 text-xs font-semibold capitalize transition-colors cursor-pointer',
-                  view === m ? 'bg-card text-primary shadow-2xs' : 'text-muted-foreground'
+                  'rounded-md px-3 py-1 text-xs font-medium capitalize transition-all cursor-pointer',
+                  view === m
+                    ? 'bg-layer font-semibold text-primary shadow-2xs'
+                    : 'text-muted-foreground-1 hover:text-foreground'
                 )}
               >
                 {m}
@@ -146,7 +148,7 @@ export function CalendarGrid({
 
       {/* Day View */}
       {view === 'day' && (
-        <div className="rounded-2xl border border-border bg-card p-4">
+        <div className="rounded-xl border border-card-line bg-card p-4 shadow-2xs">
           {(() => {
             const key = format(anchorDate, 'yyyy-MM-dd');
             const list = eventsByDate.get(key) ?? [];
@@ -208,12 +210,12 @@ export function CalendarGrid({
 
       {/* Week & Month Grid */}
       {view !== 'day' && (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card">
-          <div className="grid grid-cols-7 border-b border-border bg-muted/40">
+        <div className="overflow-hidden rounded-xl border border-card-line bg-card shadow-2xs">
+          <div className="grid grid-cols-7 border-b border-line-2 bg-surface/60">
             {WEEKDAY_SHORT.map((d) => (
               <div
                 key={d}
-                className="px-2 py-2 text-center text-[11px] font-bold uppercase tracking-wide text-muted-foreground"
+                className="px-2 py-2.5 text-center text-[11px] font-semibold uppercase tracking-wide text-muted-foreground-1"
               >
                 {d}
               </div>
@@ -231,8 +233,8 @@ export function CalendarGrid({
                   key={key}
                   onClick={() => onSelectDate?.(key)}
                   className={cn(
-                    'min-h-[96px] border-b border-r border-border p-1.5 sm:min-h-[118px] sm:p-2 cursor-pointer transition-colors hover:bg-muted/25',
-                    !inMonth && 'bg-muted/20 opacity-55'
+                    'min-h-[96px] border-b border-e border-line-2 p-1.5 sm:min-h-[118px] sm:p-2 cursor-pointer transition-colors hover:bg-layer-hover',
+                    !inMonth && 'bg-surface/40 opacity-55'
                   )}
                 >
                   <div className="mb-1 flex items-center justify-between">
