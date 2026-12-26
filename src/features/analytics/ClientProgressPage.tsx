@@ -303,11 +303,24 @@ export function ClientProgressPage() {
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={weeklyVolumeData}>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
-                      <XAxis dataKey="week" fontSize={12} />
-                      <YAxis fontSize={12} />
-                      <Tooltip />
-                      <Bar dataKey="volume" name={`Volume (${unit})`} fill="#E7480E" radius={[6, 6, 0, 0]} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-colors-grid-border)" opacity={0.5} />
+                      <XAxis dataKey="week" fontSize={12} stroke="var(--muted-foreground-1)" />
+                      <YAxis fontSize={12} stroke="var(--muted-foreground-1)" />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: 'var(--card)',
+                          borderColor: 'var(--card-line)',
+                          color: 'var(--foreground)',
+                          borderRadius: '0.75rem',
+                          fontSize: '0.75rem',
+                        }}
+                      />
+                      <Bar
+                        dataKey="volume"
+                        name={`Volume (${unit})`}
+                        fill="var(--chart-primary)"
+                        radius={[6, 6, 0, 0]}
+                      />
                     </BarChart>
                   </ResponsiveContainer>
                 )}
@@ -346,15 +359,23 @@ export function ClientProgressPage() {
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={exerciseProgressionData}>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
-                      <XAxis dataKey="date" fontSize={12} />
-                      <YAxis fontSize={12} />
-                      <Tooltip />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-colors-grid-border)" opacity={0.5} />
+                      <XAxis dataKey="date" fontSize={12} stroke="var(--muted-foreground-1)" />
+                      <YAxis fontSize={12} stroke="var(--muted-foreground-1)" />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: 'var(--card)',
+                          borderColor: 'var(--card-line)',
+                          color: 'var(--foreground)',
+                          borderRadius: '0.75rem',
+                          fontSize: '0.75rem',
+                        }}
+                      />
                       <Line
                         type="monotone"
                         dataKey="weight"
                         name={`Top Weight (${unit})`}
-                        stroke="#E7480E"
+                        stroke="var(--chart-primary)"
                         strokeWidth={2.5}
                         dot={{ r: 4 }}
                       />
@@ -362,7 +383,7 @@ export function ClientProgressPage() {
                         type="monotone"
                         dataKey="est1rm"
                         name={`Est. 1RM (${unit})`}
-                        stroke="#0F172B"
+                        stroke="var(--chart-5)"
                         strokeDasharray="4 4"
                         strokeWidth={2}
                       />
@@ -445,15 +466,23 @@ export function ClientProgressPage() {
                   <div className="h-44">
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart data={bodyweightChartData}>
-                        <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
-                        <XAxis dataKey="date" fontSize={11} />
-                        <YAxis domain={['auto', 'auto']} fontSize={11} />
-                        <Tooltip />
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-colors-grid-border)" opacity={0.5} />
+                        <XAxis dataKey="date" fontSize={11} stroke="var(--muted-foreground-1)" />
+                        <YAxis domain={['auto', 'auto']} fontSize={11} stroke="var(--muted-foreground-1)" />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: 'var(--card)',
+                            borderColor: 'var(--card-line)',
+                            color: 'var(--foreground)',
+                            borderRadius: '0.75rem',
+                            fontSize: '0.75rem',
+                          }}
+                        />
                         <Line
                           type="monotone"
                           dataKey="weight"
                           name={`Weight (${unit})`}
-                          stroke="#E7480E"
+                          stroke="var(--chart-primary)"
                           strokeWidth={2.5}
                         />
                       </LineChart>

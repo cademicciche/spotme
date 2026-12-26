@@ -218,15 +218,28 @@ export function TrainerAnalyticsPage() {
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={stats.weeklyChart}>
-                    <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
-                    <XAxis dataKey="week" fontSize={12} />
-                    <YAxis allowDecimals={false} fontSize={12} />
-                    <Tooltip />
-                    <Bar dataKey="completed" name="Completed" fill="#E7480E" radius={[6, 6, 0, 0]} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-colors-grid-border)" opacity={0.5} />
+                    <XAxis dataKey="week" fontSize={12} stroke="var(--muted-foreground-1)" />
+                    <YAxis allowDecimals={false} fontSize={12} stroke="var(--muted-foreground-1)" />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: 'var(--card)',
+                        borderColor: 'var(--card-line)',
+                        color: 'var(--foreground)',
+                        borderRadius: '0.75rem',
+                        fontSize: '0.75rem',
+                      }}
+                    />
+                    <Bar
+                      dataKey="completed"
+                      name="Completed"
+                      fill="var(--chart-primary)"
+                      radius={[6, 6, 0, 0]}
+                    />
                     <Bar
                       dataKey="incomplete"
                       name="Incomplete / Open"
-                      fill="#94A3B8"
+                      fill="var(--chart-6)"
                       radius={[6, 6, 0, 0]}
                     />
                   </BarChart>
@@ -249,21 +262,21 @@ export function TrainerAnalyticsPage() {
                   className="py-8"
                 />
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-border text-xs text-muted-foreground">
-                        <th className="py-2 pr-4">Client</th>
-                        <th className="py-2 pr-4">Completed</th>
-                        <th className="py-2 pr-4">Open / Missed</th>
-                        <th className="py-2 pr-4">Working Volume</th>
-                        <th className="py-2 text-right">PRs</th>
+                <div className="overflow-x-auto rounded-lg border border-table-line">
+                  <table className="min-w-full divide-y divide-table-line text-left text-sm">
+                    <thead className="bg-surface/60">
+                      <tr className="text-xs font-medium uppercase tracking-wide text-muted-foreground-1">
+                        <th className="px-4 py-3">Client</th>
+                        <th className="px-4 py-3">Completed</th>
+                        <th className="px-4 py-3">Open / Missed</th>
+                        <th className="px-4 py-3">Working Volume</th>
+                        <th className="px-4 py-3 text-end">PRs</th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody className="divide-y divide-table-line">
                       {stats.perClient.map((row) => (
-                        <tr key={row.clientId} className="border-b border-border/50 last:border-0">
-                          <td className="py-3 pr-4 font-bold">
+                        <tr key={row.clientId} className="transition-colors hover:bg-muted-hover">
+                          <td className="px-4 py-3 font-semibold text-foreground">
                             <Link
                               to={`/trainer/clients/${row.clientId}`}
                               className="hover:text-primary hover:underline"
@@ -271,12 +284,12 @@ export function TrainerAnalyticsPage() {
                               {row.name}
                             </Link>
                           </td>
-                          <td className="py-3 pr-4">{row.completed}</td>
-                          <td className="py-3 pr-4 text-muted-foreground">{row.missedOrOpen}</td>
-                          <td className="py-3 pr-4 font-semibold">
+                          <td className="px-4 py-3">{row.completed}</td>
+                          <td className="px-4 py-3 text-muted-foreground-1">{row.missedOrOpen}</td>
+                          <td className="px-4 py-3 font-semibold">
                             {formatVolume(row.volumeKg, unit)}
                           </td>
-                          <td className="py-3 text-right">
+                          <td className="px-4 py-3 text-end">
                             <Badge variant={row.prs > 0 ? 'solid' : 'outline'}>{row.prs}</Badge>
                           </td>
                         </tr>

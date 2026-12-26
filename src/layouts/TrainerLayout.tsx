@@ -59,54 +59,67 @@ export function TrainerLayout() {
   };
 
   const renderNavLinks = (onSelect?: () => void) => (
-    <nav className="flex flex-1 flex-col gap-1 px-3 py-4" aria-label="Trainer navigation">
-      {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={end}
-          onClick={onSelect}
-          className={({ isActive }) =>
-            cn(
-              'flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors',
-              isActive
-                ? 'bg-primary-soft text-primary'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-            )
-          }
-        >
-          <span className="flex items-center gap-3">
-            <Icon className="h-4.5 w-4.5 shrink-0" />
-            {label}
-          </span>
-          {label === 'Notifications' && unreadCount > 0 && (
-            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-bold text-white">
-              {unreadCount > 99 ? '99+' : unreadCount}
-            </span>
-          )}
-        </NavLink>
-      ))}
+    <nav
+      className="hs-scrollbar flex flex-1 flex-col gap-y-1 overflow-y-auto px-3 py-4"
+      aria-label="Trainer navigation"
+    >
+      <ul className="flex flex-col space-y-1">
+        {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+          <li key={to}>
+            <NavLink
+              to={to}
+              end={end}
+              onClick={onSelect}
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center justify-between gap-x-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus:outline-hidden',
+                  isActive
+                    ? 'bg-sidebar-nav-active font-semibold text-primary'
+                    : 'text-sidebar-nav-foreground hover:bg-sidebar-nav-hover hover:text-foreground focus:bg-sidebar-nav-focus'
+                )
+              }
+            >
+              <span className="flex items-center gap-x-3">
+                <Icon className="size-4 shrink-0" />
+                {label}
+              </span>
+              {label === 'Notifications' && unreadCount > 0 && (
+                <span className="inline-flex items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-semibold leading-none text-primary-foreground">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
     </nav>
   );
 
   return (
-    <div className="flex min-h-dvh bg-background">
-      {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 border-r border-border bg-card lg:flex lg:flex-col sticky top-0 h-dvh">
-        <div className="flex h-16 items-center border-b border-border px-5">
-          <Link to="/trainer">
+    <div className="flex min-h-dvh bg-background-1 text-foreground">
+      {/* Preline Desktop Application Sidebar */}
+      <aside
+        aria-label="Sidebar"
+        className="sticky top-0 hidden h-dvh w-64 shrink-0 border-e border-sidebar-line bg-sidebar lg:flex lg:flex-col"
+      >
+        <div className="flex h-16 items-center border-b border-sidebar-divider px-5">
+          <Link to="/trainer" className="focus:outline-hidden">
             <BrandLogo variant="lockup" size="sm" />
           </Link>
         </div>
 
         {renderNavLinks()}
 
-        <div className="border-t border-border p-3">
-          <div className="flex items-center gap-3 rounded-xl px-2 py-2">
-            <UserAvatar name={profile?.full_name ?? 'Trainer'} avatarUrl={profile?.avatar_url} size="sm" />
+        <div className="border-t border-sidebar-divider p-3">
+          <div className="flex items-center gap-x-3 rounded-lg px-2 py-2">
+            <UserAvatar
+              name={profile?.full_name ?? 'Trainer'}
+              avatarUrl={profile?.avatar_url}
+              size="sm"
+            />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-foreground">{profile?.full_name}</p>
-              <p className="truncate text-xs text-muted-foreground">Trainer</p>
+              <p className="truncate text-xs text-muted-foreground-1">Trainer</p>
             </div>
             <Button
               variant="ghost"
@@ -114,49 +127,58 @@ export function TrainerLayout() {
               onClick={toggleTheme}
               aria-label="Toggle dark mode"
             >
-              {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {resolvedTheme === 'dark' ? (
+                <Sun className="size-4" />
+              ) : (
+                <Moon className="size-4" />
+              )}
             </Button>
           </div>
           <Button
             variant="ghost"
             size="sm"
             onClick={handleSignOut}
-            className="mt-1 w-full justify-start text-muted-foreground hover:text-destructive"
+            className="mt-1 w-full justify-start text-muted-foreground-1 hover:text-destructive"
           >
-            <LogOut className="h-4 w-4" /> Sign out
+            <LogOut className="size-4" /> Sign out
           </Button>
         </div>
       </aside>
 
-      {/* Mobile Drawer */}
+      {/* Preline Mobile Offcanvas Sidebar */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div
+          className="hs-overlay open fixed inset-0 z-70 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+        >
           <div
-            className="fixed inset-0 bg-black/50"
+            className="fixed inset-0 bg-black/55 backdrop-blur-[2px]"
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
-          <div className="relative z-10 flex w-72 max-w-[82vw] flex-col bg-card shadow-xl">
-            <div className="flex h-16 items-center justify-between border-b border-border px-4">
+          <div className="relative z-10 flex w-72 max-w-[82vw] flex-col border-e border-sidebar-line bg-sidebar shadow-xl">
+            <div className="flex h-16 items-center justify-between border-b border-sidebar-divider px-4">
               <BrandLogo variant="lockup" size="sm" />
-              <Button
-                variant="ghost"
-                size="icon-sm"
+              <button
+                type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 aria-label="Close navigation menu"
+                className="inline-flex size-8 items-center justify-center rounded-full bg-surface text-surface-foreground hover:bg-surface-hover cursor-pointer"
               >
-                <X className="h-5 w-5" />
-              </Button>
+                <X className="size-4" />
+              </button>
             </div>
             {renderNavLinks(() => setMobileMenuOpen(false))}
-            <div className="border-t border-border p-4">
+            <div className="border-t border-sidebar-divider p-4">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleSignOut}
                 className="w-full justify-center"
               >
-                <LogOut className="h-4 w-4" /> Sign out
+                <LogOut className="size-4" /> Sign out
               </Button>
             </div>
           </div>
@@ -165,37 +187,42 @@ export function TrainerLayout() {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-15 items-center justify-between border-b border-border bg-card/90 px-4 backdrop-blur-md lg:hidden">
-          <div className="flex items-center gap-2.5">
+        {/* Preline Mobile Top Navbar */}
+        <header className="sticky top-0 z-30 flex h-15 items-center justify-between border-b border-navbar-line bg-navbar/95 px-4 backdrop-blur-md lg:hidden">
+          <div className="flex items-center gap-x-2.5">
             <Button
-              variant="ghost"
+              variant="outline"
               size="icon-sm"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
             >
-              <Menu className="h-5 w-5" />
+              <Menu className="size-4" />
             </Button>
             <Link to="/trainer">
               <BrandLogo variant="lockup" size="sm" />
             </Link>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-x-1.5">
             <Button
               variant="ghost"
               size="icon-sm"
               onClick={toggleTheme}
               aria-label="Toggle theme"
             >
-              {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {resolvedTheme === 'dark' ? (
+                <Sun className="size-4" />
+              ) : (
+                <Moon className="size-4" />
+              )}
             </Button>
             <Link
               to="/trainer/notifications"
-              className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-foreground hover:bg-muted"
+              className="relative inline-flex size-8.5 items-center justify-center rounded-lg text-foreground hover:bg-navbar-nav-hover"
               aria-label="Notifications"
             >
-              <Bell className="h-4.5 w-4.5" />
+              <Bell className="size-4" />
               {unreadCount > 0 && (
-                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-primary" />
+                <span className="absolute end-1.5 top-1.5 flex size-2 rounded-full bg-primary" />
               )}
             </Link>
           </div>

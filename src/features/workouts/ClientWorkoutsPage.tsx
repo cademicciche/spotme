@@ -97,7 +97,7 @@ export function ClientWorkoutsPage() {
       />
 
       {inProgressSessions.length > 0 && (
-        <Card className="border-primary/40 bg-primary-soft/45">
+        <Card className="border-primary/35 bg-primary/10">
           <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <Badge variant="solid">In Progress</Badge>

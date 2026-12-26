@@ -232,7 +232,7 @@ export function TrainerClientsPage() {
                           {c?.goals || 'No training goals added yet.'}
                         </p>
 
-                        <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
+                        <div className="mt-4 flex items-center justify-between border-t border-card-divider pt-3 text-xs text-muted-foreground-1">
                           <span>
                             Linked {formatDistanceToNow(new Date(rel.started_at), { addSuffix: true })}
                           </span>

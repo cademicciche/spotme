@@ -6,7 +6,7 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
     <input
       type={type}
       className={cn(
-        'flex h-10 w-full rounded-xl border border-input bg-card px-3.5 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50',
+        'block w-full rounded-lg border border-input bg-layer py-2.5 px-3.5 text-sm text-foreground shadow-2xs placeholder:text-muted-foreground-1 focus:border-primary-focus focus:ring-2 focus:ring-primary/20 focus:outline-hidden disabled:pointer-events-none disabled:opacity-50',
         className
       )}
       ref={ref}
@@ -22,7 +22,7 @@ export const Textarea = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <textarea
     className={cn(
-      'flex min-h-[88px] w-full rounded-xl border border-input bg-card px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50',
+      'block min-h-[88px] w-full rounded-lg border border-input bg-layer py-2.5 px-3.5 text-sm text-foreground shadow-2xs placeholder:text-muted-foreground-1 focus:border-primary-focus focus:ring-2 focus:ring-primary/20 focus:outline-hidden disabled:pointer-events-none disabled:opacity-50',
       className
     )}
     ref={ref}
@@ -37,7 +37,7 @@ export const Label = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <label
     ref={ref}
-    className={cn('text-sm font-medium leading-none text-foreground', className)}
+    className={cn('block text-sm font-medium leading-snug text-foreground', className)}
     {...props}
   />
 ));
@@ -50,7 +50,7 @@ export const NativeSelect = React.forwardRef<
   <select
     ref={ref}
     className={cn(
-      'flex h-10 w-full rounded-xl border border-input bg-card px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50',
+      'block w-full rounded-lg border border-select-line bg-select py-2.5 ps-3.5 pe-9 text-sm text-foreground shadow-2xs focus:border-primary-focus focus:ring-2 focus:ring-primary/20 focus:outline-hidden disabled:pointer-events-none disabled:opacity-50',
       className
     )}
     {...props}

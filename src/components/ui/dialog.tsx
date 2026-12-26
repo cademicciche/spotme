@@ -1,50 +1,191 @@
 import * as React from 'react';
-import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export const Dialog = DialogPrimitive.Root;
-export const DialogTrigger = DialogPrimitive.Trigger;
-export const DialogClose = DialogPrimitive.Close;
+interface DialogContextValue {
+  open: boolean;
+  setOpen: (next: boolean) => void;
+  titleId: string;
+  descriptionId: string;
+}
+
+const DialogContext = React.createContext<DialogContextValue | null>(null);
+
+function useDialogContext() {
+  const ctx = React.useContext(DialogContext);
+  if (!ctx) throw new Error('Dialog components must be rendered inside <Dialog>');
+  return ctx;
+}
+
+export interface DialogProps {
+  open?: boolean;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  children: React.ReactNode;
+}
+
+export function Dialog({ open: controlledOpen, defaultOpen = false, onOpenChange, children }: DialogProps) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : uncontrolledOpen;
+  const baseId = React.useId();
+
+  const setOpen = React.useCallback(
+    (next: boolean) => {
+      if (!isControlled) setUncontrolledOpen(next);
+      onOpenChange?.(next);
+    },
+    [isControlled, onOpenChange]
+  );
+
+  return (
+    <DialogContext.Provider
+      value={{
+        open,
+        setOpen,
+        titleId: `${baseId}-title`,
+        descriptionId: `${baseId}-desc`,
+      }}
+    >
+      {children}
+    </DialogContext.Provider>
+  );
+}
+
+export function DialogTrigger({
+  children,
+  asChild = false,
+  ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { asChild?: boolean }) {
+  const { setOpen } = useDialogContext();
+  if (asChild && React.isValidElement<Record<string, unknown>>(children)) {
+    const existingClick = children.props.onClick as ((e: React.MouseEvent) => void) | undefined;
+    return React.cloneElement(children, {
+      onClick: (e: React.MouseEvent) => {
+        existingClick?.(e);
+        setOpen(true);
+      },
+    });
+  }
+  return (
+    <button
+      type="button"
+      {...props}
+      onClick={(e) => {
+        props.onClick?.(e);
+        setOpen(true);
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function DialogClose({
+  children,
+  asChild = false,
+  ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { asChild?: boolean }) {
+  const { setOpen } = useDialogContext();
+  if (asChild && React.isValidElement<Record<string, unknown>>(children)) {
+    const existingClick = children.props.onClick as ((e: React.MouseEvent) => void) | undefined;
+    return React.cloneElement(children, {
+      onClick: (e: React.MouseEvent) => {
+        existingClick?.(e);
+        setOpen(false);
+      },
+    });
+  }
+  return (
+    <button
+      type="button"
+      {...props}
+      onClick={(e) => {
+        props.onClick?.(e);
+        setOpen(false);
+      }}
+    >
+      {children}
+    </button>
+  );
+}
 
 export function DialogContent({
   className,
   children,
   ...props
-}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>) {
-  return (
-    <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out" />
-      <DialogPrimitive.Content
+}: React.HTMLAttributes<HTMLDivElement>) {
+  const { open, setOpen, titleId, descriptionId } = useDialogContext();
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, setOpen]);
+
+  if (!open) return null;
+
+  return createPortal(
+    <div
+      className="hs-overlay open fixed inset-0 z-80 flex items-center justify-center overflow-x-hidden overflow-y-auto bg-black/55 p-4 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) setOpen(false);
+      }}
+    >
+      <div
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-card p-6 shadow-xl max-h-[90dvh] overflow-y-auto focus:outline-none',
+          'relative flex w-full max-w-lg max-h-[90dvh] flex-col overflow-y-auto rounded-xl border border-overlay-line bg-overlay p-5 text-foreground shadow-xl pointer-events-auto sm:p-6 hs-scrollbar',
           className
         )}
         {...props}
       >
-        {children}
-        <DialogPrimitive.Close
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
           aria-label="Close dialog"
-          className="absolute right-4 top-4 rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="absolute end-4 top-4 inline-flex size-8 items-center justify-center rounded-full border border-transparent bg-surface text-surface-foreground hover:bg-surface-hover focus:outline-hidden focus:bg-surface-focus cursor-pointer"
         >
-          <X className="h-4 w-4" />
-        </DialogPrimitive.Close>
-      </DialogPrimitive.Content>
-    </DialogPrimitive.Portal>
+          <span className="sr-only">Close</span>
+          <X className="size-4" />
+        </button>
+        {children}
+      </div>
+    </div>,
+    document.body
   );
 }
 
 export function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('mb-4 flex flex-col space-y-1.5 pr-6', className)} {...props} />;
+  return (
+    <div
+      className={cn(
+        'mb-4 flex flex-col gap-y-1 border-b border-overlay-divider pb-3.5 pe-9',
+        className
+      )}
+      {...props}
+    />
+  );
 }
 
-export function DialogTitle({
-  className,
-  ...props
-}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>) {
+export function DialogTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
+  const { titleId } = useDialogContext();
   return (
-    <DialogPrimitive.Title
-      className={cn('text-lg font-bold leading-tight text-foreground', className)}
+    <h3
+      id={titleId}
+      className={cn('text-lg font-bold leading-snug text-foreground', className)}
       {...props}
     />
   );
@@ -53,19 +194,20 @@ export function DialogTitle({
 export function DialogDescription({
   className,
   ...props
-}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>) {
+}: React.HTMLAttributes<HTMLParagraphElement>) {
+  const { descriptionId } = useDialogContext();
   return (
-    <DialogPrimitive.Description
-      className={cn('text-sm text-muted-foreground', className)}
-      {...props}
-    />
+    <p id={descriptionId} className={cn('text-sm text-muted-foreground-1', className)} {...props} />
   );
 }
 
 export function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end', className)}
+      className={cn(
+        'mt-5 flex flex-col-reverse gap-2 border-t border-overlay-divider pt-4 sm:flex-row sm:justify-end',
+        className
+      )}
       {...props}
     />
   );

@@ -389,10 +389,10 @@ export function TrainerClientDetailPage() {
                   key={s.id}
                   type="button"
                   onClick={() => setSelectedSessionId(s.id)}
-                  className={`w-full rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+                  className={`w-full rounded-xl border p-4 text-left transition-all cursor-pointer ${
                     activeSession?.id === s.id
-                      ? 'border-primary bg-primary-soft/50 shadow-xs'
-                      : 'border-border bg-card hover:border-primary/40'
+                      ? 'border-primary bg-primary/10 shadow-2xs'
+                      : 'border-card-line bg-card hover:border-primary/40 hover:bg-layer-hover'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -459,21 +459,21 @@ export function TrainerClientDetailPage() {
                     </Badge>
                   </div>
                   <div className="mt-3 grid grid-cols-3 gap-2">
-                    <div className="rounded-xl bg-muted p-3">
-                      <p className="text-[11px] font-medium text-muted-foreground">Duration</p>
-                      <p className="text-base font-bold">
+                    <div className="rounded-lg bg-surface p-3">
+                      <p className="text-[11px] font-medium text-muted-foreground-1">Duration</p>
+                      <p className="text-base font-bold text-foreground">
                         {formatDuration(activeSession.duration_seconds)}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-muted p-3">
-                      <p className="text-[11px] font-medium text-muted-foreground">Working Volume</p>
-                      <p className="text-base font-bold">
+                    <div className="rounded-lg bg-surface p-3">
+                      <p className="text-[11px] font-medium text-muted-foreground-1">Working Volume</p>
+                      <p className="text-base font-bold text-foreground">
                         {formatVolume(activeSession.total_volume_kg, unit)}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-muted p-3">
-                      <p className="text-[11px] font-medium text-muted-foreground">Sets / Reps</p>
-                      <p className="text-base font-bold">
+                    <div className="rounded-lg bg-surface p-3">
+                      <p className="text-[11px] font-medium text-muted-foreground-1">Sets / Reps</p>
+                      <p className="text-base font-bold text-foreground">
                         {activeSession.total_working_sets} / {activeSession.total_reps}
                       </p>
                     </div>
@@ -504,38 +504,38 @@ export function TrainerClientDetailPage() {
                           {ex.is_skipped && <Badge variant="warning">Skipped</Badge>}
                         </div>
 
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-left text-xs">
-                            <thead>
-                              <tr className="border-b border-border text-muted-foreground">
-                                <th className="py-1.5 pr-2">Set</th>
-                                <th className="py-1.5 pr-2">Target</th>
-                                <th className="py-1.5 pr-2">Actual</th>
-                                <th className="py-1.5 pr-2">RPE / RIR</th>
-                                <th className="py-1.5 text-right">Status</th>
+                        <div className="overflow-x-auto rounded-lg border border-table-line">
+                          <table className="min-w-full divide-y divide-table-line text-left text-xs">
+                            <thead className="bg-surface/60">
+                              <tr className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground-1">
+                                <th className="px-3 py-2">Set</th>
+                                <th className="px-3 py-2">Target</th>
+                                <th className="px-3 py-2">Actual</th>
+                                <th className="px-3 py-2">RPE / RIR</th>
+                                <th className="px-3 py-2 text-end">Status</th>
                               </tr>
                             </thead>
-                            <tbody>
+                            <tbody className="divide-y divide-table-line">
                               {[...(ex.workout_sets ?? [])]
                                 .sort((a, b) => a.set_number - b.set_number)
                                 .map((s) => (
-                                  <tr key={s.id} className="border-b border-border/50 last:border-0">
-                                    <td className="py-2 pr-2 font-semibold">
+                                  <tr key={s.id} className="hover:bg-muted-hover">
+                                    <td className="px-3 py-2 font-semibold">
                                       #{s.set_number}{' '}
                                       {s.set_type === 'warmup' && (
-                                        <span className="text-[10px] font-normal text-muted-foreground">
+                                        <span className="text-[10px] font-normal text-muted-foreground-1">
                                           (W)
                                         </span>
                                       )}
                                     </td>
-                                    <td className="py-2 pr-2 text-muted-foreground">
+                                    <td className="px-3 py-2 text-muted-foreground-1">
                                       {ex.measurement_type === 'duration'
                                         ? formatDuration(s.prescribed_duration_sec)
                                         : ex.measurement_type === 'distance_duration'
                                           ? `${formatDistance(s.prescribed_distance_m, unit)} / ${formatDuration(s.prescribed_duration_sec)}`
                                           : `${s.prescribed_weight_kg ? formatWeight(s.prescribed_weight_kg, unit) : 'BW'} × ${s.prescribed_reps ?? '—'}`}
                                     </td>
-                                    <td className="py-2 pr-2 font-semibold text-foreground">
+                                    <td className="px-3 py-2 font-semibold text-foreground">
                                       {ex.measurement_type === 'duration'
                                         ? formatDuration(s.actual_duration_sec)
                                         : ex.measurement_type === 'distance_duration'
@@ -547,10 +547,10 @@ export function TrainerClientDetailPage() {
                                         </Badge>
                                       )}
                                     </td>
-                                    <td className="py-2 pr-2 text-muted-foreground">
+                                    <td className="px-3 py-2 text-muted-foreground-1">
                                       {s.rpe ? `RPE ${s.rpe}` : s.rir != null ? `RIR ${s.rir}` : '—'}
                                     </td>
-                                    <td className="py-2 text-right">
+                                    <td className="px-3 py-2 text-end">
                                       <Badge variant={s.is_completed ? 'success' : 'outline'}>
                                         {s.is_completed ? 'Done' : 'Incomplete'}
                                       </Badge>

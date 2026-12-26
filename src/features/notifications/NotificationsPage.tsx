@@ -141,7 +141,7 @@ export function NotificationsPage() {
               return (
                 <Card
                   key={item.id}
-                  className={unread ? 'border-primary/35 bg-primary-soft/30' : undefined}
+                  className={unread ? 'border-primary/35 bg-primary/5' : undefined}
                 >
                   <CardContent className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1">
@@ -193,7 +193,7 @@ export function NotificationsPage() {
                 Choose which events trigger in-app alerts and transactional emails.
               </CardDescription>
             </CardHeader>
-            <CardContent className="divide-y divide-border">
+            <CardContent className="divide-y divide-line-2">
               {PREF_ROWS.map((row) => {
                 const checked = prefs ? Boolean(prefs[row.key]) : true;
                 return (

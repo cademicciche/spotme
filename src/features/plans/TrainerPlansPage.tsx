@@ -216,7 +216,7 @@ export function TrainerPlansPage() {
                     </div>
                   </div>
 
-                  <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-3.5">
+                  <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-card-divider pt-3.5">
                     <Button size="sm" asChild>
                       <Link to={`/trainer/plans/${plan.id}`}>
                         <Edit3 className="h-3.5 w-3.5" /> Edit

@@ -7,6 +7,7 @@ import { AlertCircle, ArrowRight, CheckCircle2, Moon, Sun } from 'lucide-react';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert } from '@/components/ui/feedback';
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useTheme } from '@/hooks/useTheme';
@@ -18,34 +19,34 @@ import { toast } from 'sonner';
 function AuthShell({ children }: { children: React.ReactNode }) {
   const { resolvedTheme, toggleTheme } = useTheme();
   return (
-    <div className="flex min-h-dvh flex-col bg-background">
-      <header className="flex items-center justify-between px-4 py-4 sm:px-8">
-        <Link to="/" className="focus-visible:outline-none">
+    <div className="flex min-h-dvh flex-col bg-background-1">
+      <header className="flex items-center justify-between border-b border-navbar-line bg-navbar px-4 py-3.5 sm:px-8">
+        <Link to="/" className="focus:outline-hidden">
           <BrandLogo variant="lockup" size="md" />
         </Link>
         <Button
-          variant="ghost"
-          size="icon"
+          variant="outline"
+          size="icon-sm"
           onClick={toggleTheme}
           aria-label={`Switch to ${resolvedTheme === 'dark' ? 'light' : 'dark'} theme`}
         >
-          {resolvedTheme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+          {resolvedTheme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
         </Button>
       </header>
-      <main className="flex flex-1 items-center justify-center px-4 pb-12 pt-2">
+      <main className="flex flex-1 items-center justify-center px-4 pb-12 pt-6">
         <div className="w-full max-w-md space-y-4">
           {!isSupabaseConfigured && (
-            <div className="flex items-start gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>
-                <p className="font-semibold">Supabase environment variables not configured</p>
-                <p className="mt-0.5 text-xs opacity-90">
-                  Copy <code>.env.example</code> to <code>.env</code> and add{' '}
-                  <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> to
-                  enable authentication and database persistence.
-                </p>
-              </div>
-            </div>
+            <Alert
+              variant="warning"
+              icon={<AlertCircle className="size-4" />}
+              title="Supabase environment variables not configured"
+            >
+              <p className="mt-0.5 text-xs opacity-90">
+                Copy <code>.env.example</code> to <code>.env</code> and add{' '}
+                <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> to
+                enable authentication and database persistence.
+              </p>
+            </Alert>
           )}
           {children}
         </div>
@@ -98,11 +99,7 @@ export function LoginPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            {formError && (
-              <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
-                {formError}
-              </div>
-            )}
+            {formError && <Alert variant="destructive">{formError}</Alert>}
             <div className="space-y-1.5">
               <Label htmlFor="email">Email</Label>
               <Input
@@ -141,7 +138,7 @@ export function LoginPage() {
             </Button>
           </form>
 
-          <div className="mt-6 border-t border-border pt-5 text-center text-sm text-muted-foreground">
+          <div className="mt-6 border-t border-card-divider pt-5 text-center text-sm text-muted-foreground-1">
             Are you a personal trainer?{' '}
             <Link to="/register" className="font-semibold text-primary hover:underline">
               Create a trainer account
@@ -314,11 +311,7 @@ export function ForgotPasswordPage() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
-              {error && (
-                <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
-                  {error}
-                </div>
-              )}
+              {error && <Alert variant="destructive">{error}</Alert>}
               <div className="space-y-1.5">
                 <Label htmlFor="reset-email">Email</Label>
                 <Input

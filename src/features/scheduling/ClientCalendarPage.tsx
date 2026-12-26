@@ -374,10 +374,10 @@ export function ClientCalendarPage() {
                         key={slot.startsAtUtc}
                         type="button"
                         onClick={() => setSelectedSlot(slot)}
-                        className={`rounded-xl border px-3 py-2.5 text-xs font-bold transition-all cursor-pointer ${
+                        className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
                           active
-                            ? 'border-primary bg-primary text-white shadow-xs'
-                            : 'border-border bg-card text-foreground hover:border-primary'
+                            ? 'border-primary bg-primary text-primary-foreground shadow-2xs'
+                            : 'border-layer-line bg-layer text-foreground hover:border-primary hover:bg-layer-hover'
                         }`}
                       >
                         {slot.localLabel}
@@ -512,10 +512,10 @@ export function ClientCalendarPage() {
                           key={slot.startsAtUtc}
                           type="button"
                           onClick={() => setReschedSlot(slot)}
-                          className={`rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer ${
+                          className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
                             reschedSlot?.startsAtUtc === slot.startsAtUtc
-                              ? 'border-primary bg-primary text-white'
-                              : 'border-border bg-card hover:border-primary'
+                              ? 'border-primary bg-primary text-primary-foreground shadow-2xs'
+                              : 'border-layer-line bg-layer text-foreground hover:border-primary hover:bg-layer-hover'
                           }`}
                         >
                           {slot.localLabel}

@@ -38,6 +38,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const apply = () => {
       const next = resolveTheme(theme);
       setResolved(next);
+      document.documentElement.setAttribute('data-theme', 'theme-spotme');
       document.documentElement.classList.toggle('dark', next === 'dark');
     };
 

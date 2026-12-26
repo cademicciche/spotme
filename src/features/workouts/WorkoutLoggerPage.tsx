@@ -360,7 +360,7 @@ export function WorkoutLoggerPage() {
   return (
     <div className="space-y-4 pb-16">
       {/* Sticky Active Workout Header */}
-      <div className="sticky top-15 z-20 -mx-4 border-b border-border bg-card/95 px-4 py-3 backdrop-blur-md sm:mx-0 sm:rounded-2xl sm:border">
+      <div className="sticky top-15 z-20 -mx-4 border-b border-navbar-line bg-navbar/95 px-4 py-3 backdrop-blur-md sm:mx-0 sm:rounded-xl sm:border sm:shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <Button
@@ -393,7 +393,7 @@ export function WorkoutLoggerPage() {
             <button
               type="button"
               onClick={syncPendingQueue}
-              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/60 px-2.5 py-1 text-[11px] font-semibold"
+              className="inline-flex items-center gap-1.5 rounded-full border border-layer-line bg-surface px-2.5 py-1 text-[11px] font-medium cursor-pointer"
               title="Autosave sync status"
             >
               {syncState === 'saving' || syncState === 'retrying' ? (
@@ -523,10 +523,10 @@ export function WorkoutLoggerPage() {
                   return (
                     <div
                       key={set.id}
-                      className={`rounded-2xl border p-3 transition-colors ${
+                      className={`rounded-xl border p-3 transition-colors ${
                         set.is_completed
                           ? 'border-emerald-500/40 bg-emerald-500/8'
-                          : 'border-border bg-background/60'
+                          : 'border-layer-line bg-background-1/60'
                       }`}
                     >
                       <div className="flex flex-wrap items-center gap-2">
@@ -558,7 +558,7 @@ export function WorkoutLoggerPage() {
                                   actual_weight_kg: displayToKg(next, unit),
                                 });
                               }}
-                              className="flex h-11 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card hover:bg-muted cursor-pointer"
+                              className="flex h-11 w-9 shrink-0 items-center justify-center rounded-lg border border-layer-line bg-layer text-layer-foreground hover:bg-layer-hover cursor-pointer"
                             >
                               <Minus className="h-3.5 w-3.5" />
                             </button>
@@ -601,7 +601,7 @@ export function WorkoutLoggerPage() {
                                   actual_weight_kg: displayToKg(current + step, unit),
                                 });
                               }}
-                              className="flex h-11 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card hover:bg-muted cursor-pointer"
+                              className="flex h-11 w-9 shrink-0 items-center justify-center rounded-lg border border-layer-line bg-layer text-layer-foreground hover:bg-layer-hover cursor-pointer"
                             >
                               <Plus className="h-3.5 w-3.5" />
                             </button>
@@ -719,10 +719,10 @@ export function WorkoutLoggerPage() {
                               ? `Mark set ${set.set_number} incomplete`
                               : `Complete set ${set.set_number}`
                           }
-                          className={`flex h-11 w-12 shrink-0 items-center justify-center rounded-xl font-bold transition-all cursor-pointer ${
+                          className={`flex h-11 w-12 shrink-0 items-center justify-center rounded-lg font-bold transition-all cursor-pointer ${
                             set.is_completed
-                              ? 'bg-emerald-600 text-white shadow-xs'
-                              : 'border border-border bg-card text-muted-foreground hover:border-primary hover:text-primary'
+                              ? 'bg-emerald-600 text-white shadow-2xs'
+                              : 'border border-layer-line bg-layer text-muted-foreground-1 hover:border-primary hover:text-primary'
                           }`}
                         >
                           <Check className="h-5 w-5" />

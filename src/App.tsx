@@ -29,12 +29,14 @@ import { ClientProgressPage } from '@/features/analytics/ClientProgressPage';
 import { NotificationsPage } from '@/features/notifications/NotificationsPage';
 import { SettingsAndProfilePage } from '@/pages/SettingsAndProfilePage';
 import { ThemeProvider } from '@/hooks/useTheme';
+import { PrelineScript } from '@/components/PrelineScript';
 
 export function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
         <BrowserRouter>
+          <PrelineScript />
           <Routes>
             {/* Public auth & invitation routes */}
             <Route path="/" element={<RootRedirect />} />

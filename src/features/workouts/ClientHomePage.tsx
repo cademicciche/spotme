@@ -216,7 +216,7 @@ export function ClientHomePage() {
       ) : (
         <>
           {/* Hero: Resume or Today's Workout */}
-          <Card className="overflow-hidden border-primary/25 bg-gradient-to-br from-card to-primary-soft/45">
+          <Card className="overflow-hidden border-primary/25 bg-gradient-to-br from-card to-primary/10">
             <CardContent className="p-5 sm:p-6">
               {d?.inProgress ? (
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -291,13 +291,19 @@ export function ClientHomePage() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className="flex h-2 w-full overflow-hidden rounded-full bg-surface"
+                  role="progressbar"
+                  aria-valuenow={weeklyPct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
                   <div
-                    className="h-full rounded-full bg-primary transition-all"
+                    className="flex flex-col justify-center overflow-hidden rounded-full bg-primary transition-all duration-500"
                     style={{ width: `${weeklyPct}%` }}
                   />
                 </div>
-                <p className="mt-2.5 text-xs text-muted-foreground">
+                <p className="mt-2.5 text-xs text-muted-foreground-1">
                   <strong className="text-foreground">{d?.weeklyCompletedCount ?? 0}</strong> of{' '}
                   {targetWeeklySessions} planned workouts completed this week.
                 </p>

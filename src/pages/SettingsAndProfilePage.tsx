@@ -151,21 +151,25 @@ export function SettingsAndProfilePage() {
             <CardTitle>Appearance</CardTitle>
             <CardDescription>Choose light, dark, or match your device theme.</CardDescription>
           </CardHeader>
-          <CardContent className="flex gap-2">
-            {(['light', 'dark', 'system'] as const).map((t) => (
-              <Button
-                key={t}
-                type="button"
-                variant={theme === t ? 'default' : 'outline'}
-                size="sm"
-                className="flex-1 capitalize"
-                onClick={() => setTheme(t)}
-              >
-                {t === 'light' && <Sun className="h-3.5 w-3.5" />}
-                {t === 'dark' && <Moon className="h-3.5 w-3.5" />}
-                {t}
-              </Button>
-            ))}
+          <CardContent>
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-surface p-1">
+              {(['light', 'dark', 'system'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTheme(t)}
+                  className={`inline-flex items-center justify-center gap-x-1.5 rounded-md py-2 px-3 text-xs font-medium capitalize transition-all cursor-pointer ${
+                    theme === t
+                      ? 'bg-layer font-semibold text-primary shadow-2xs'
+                      : 'text-muted-foreground-1 hover:text-foreground'
+                  }`}
+                >
+                  {t === 'light' && <Sun className="size-3.5" />}
+                  {t === 'dark' && <Moon className="size-3.5" />}
+                  {t}
+                </button>
+              ))}
+            </div>
           </CardContent>
         </Card>
 

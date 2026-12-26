@@ -67,16 +67,16 @@ export function ClientWorkoutDetailPage() {
             <Badge variant="success">Completed</Badge>
           </div>
           <div className="mt-3 grid grid-cols-3 gap-2.5">
-            <div className="rounded-xl bg-muted p-3">
-              <p className="text-[11px] text-muted-foreground">Duration</p>
+            <div className="rounded-lg bg-surface p-3">
+              <p className="text-[11px] text-muted-foreground-1">Duration</p>
               <p className="text-base font-extrabold">{formatDuration(s.duration_seconds)}</p>
             </div>
-            <div className="rounded-xl bg-muted p-3">
-              <p className="text-[11px] text-muted-foreground">Volume</p>
+            <div className="rounded-lg bg-surface p-3">
+              <p className="text-[11px] text-muted-foreground-1">Volume</p>
               <p className="text-base font-extrabold">{formatVolume(s.total_volume_kg, unit)}</p>
             </div>
-            <div className="rounded-xl bg-muted p-3">
-              <p className="text-[11px] text-muted-foreground">Working Sets</p>
+            <div className="rounded-lg bg-surface p-3">
+              <p className="text-[11px] text-muted-foreground-1">Working Sets</p>
               <p className="text-base font-extrabold">
                 {s.total_working_sets} ({s.total_reps} reps)
               </p>
@@ -87,7 +87,7 @@ export function ClientWorkoutDetailPage() {
           {[...(s.workout_exercises ?? [])]
             .sort((a, b) => a.sort_order - b.sort_order)
             .map((ex) => (
-              <div key={ex.id} className="rounded-xl border border-border p-4">
+              <div key={ex.id} className="rounded-xl border border-card-line p-4">
                 <div className="mb-2 flex items-center justify-between">
                   <h3 className="font-bold">{ex.exercise_name}</h3>
                   {ex.is_skipped && <Badge variant="warning">Skipped</Badge>}
@@ -131,7 +131,7 @@ export function ClientWorkoutDetailPage() {
               </h3>
               <div className="space-y-2">
                 {s.workout_feedback!.map((fb) => (
-                  <div key={fb.id} className="rounded-xl bg-primary-soft/60 p-3.5 text-sm">
+                  <div key={fb.id} className="rounded-lg border border-primary/20 bg-primary/10 p-3.5 text-sm">
                     <p>{fb.comment}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {fb.trainer?.full_name ?? 'Trainer'} •{' '}
