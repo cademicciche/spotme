@@ -9,6 +9,7 @@ import {
 import type { Session, User } from '@supabase/supabase-js';
 import { getAppOrigin, isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { detectBrowserTimezone } from '@/lib/timezone';
+import { resetAllStores, useProfilesStore } from '@/stores';
 import type { Profile } from '@/types/database';
 
 interface AuthContextValue {
@@ -39,23 +40,18 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
 
-  const fetchProfile = useCallback(async (userId: string): Promise<Profile | null> => {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .maybeSingle();
+  const userId = session?.user?.id ?? null;
+  const profile = useProfilesStore((s) => (userId ? (s.byId[userId] ?? null) : null));
 
-    if (error) {
-      console.error('Failed to load profile:', error.message);
+  const fetchProfile = useCallback(async (id: string): Promise<Profile | null> => {
+    try {
+      return await useProfilesStore.getState().fetchProfileById(id);
+    } catch (err) {
+      console.error('Failed to load profile:', err instanceof Error ? err.message : err);
       return null;
     }
-    const typed = (data as Profile | null) ?? null;
-    setProfile(typed);
-    return typed;
   }, []);
 
   const refreshProfile = useCallback(async () => {
@@ -77,7 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (data.session?.user) {
         await fetchProfile(data.session.user.id);
       } else {
-        setProfile(null);
+        resetAllStores();
       }
       if (mounted) setLoading(false);
     });
@@ -90,7 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           fetchProfile(nextSession.user.id);
         }, 0);
       } else {
-        setProfile(null);
+        resetAllStores();
       }
     });
 
@@ -191,7 +187,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = async () => {
     await supabase.auth.signOut();
     setSession(null);
-    setProfile(null);
+    resetAllStores();
   };
 
   return (

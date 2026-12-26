@@ -8,8 +8,8 @@ import { PageHeader, UserAvatar } from '@/components/ui/feedback';
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useTheme } from '@/hooks/useTheme';
-import { supabase } from '@/lib/supabase';
 import { COMMON_TIMEZONES } from '@/lib/timezone';
+import { useProfilesStore } from '@/stores';
 import type { WeightUnit } from '@/types/database';
 import { toast } from 'sonner';
 
@@ -23,30 +23,25 @@ export function SettingsAndProfilePage() {
   const [goals, setGoals] = useState(profile?.goals ?? '');
   const [timezone, setTimezone] = useState(profile?.timezone ?? 'America/New_York');
   const [unit, setUnit] = useState<WeightUnit>(profile?.preferred_unit ?? 'lb');
-  const [saving, setSaving] = useState(false);
+  const saving = useProfilesStore((s) => s.saving);
+  const updateProfile = useProfilesStore((s) => s.updateProfile);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
-    setSaving(true);
-    const { error } = await supabase
-      .from('profiles')
-      .update({
+    try {
+      await updateProfile(profile.id, {
         full_name: fullName.trim() || profile.full_name,
         bio: bio.trim(),
         goals: goals.trim(),
         timezone,
         preferred_unit: unit,
-      })
-      .eq('id', profile.id);
-    setSaving(false);
-
-    if (error) {
-      toast.error(error.message);
-      return;
+      });
+      await refreshProfile();
+      toast.success('Profile and preferences saved');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save profile');
     }
-    await refreshProfile();
-    toast.success('Profile and preferences saved');
   };
 
   const handleSignOut = async () => {

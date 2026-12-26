@@ -11,8 +11,9 @@ import { Alert } from '@/components/ui/feedback';
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useTheme } from '@/hooks/useTheme';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { isSupabaseConfigured } from '@/lib/supabase';
 import { COMMON_TIMEZONES, detectBrowserTimezone } from '@/lib/timezone';
+import { useProfilesStore, useTrainerAvailabilityStore } from '@/stores';
 import { toast } from 'sonner';
 
 function AuthShell({ children }: { children: React.ReactNode }) {
@@ -421,47 +422,35 @@ export function TrainerOnboardingPage() {
   const [unit, setUnit] = useState<'lb' | 'kg'>(profile?.preferred_unit ?? 'lb');
   const [saving, setSaving] = useState(false);
 
+  const updateProfile = useProfilesStore((s) => s.updateProfile);
+  const seedDefaultAvailabilityIfEmpty = useTrainerAvailabilityStore(
+    (s) => s.seedDefaultAvailabilityIfEmpty
+  );
+
   const handleFinish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
     setSaving(true);
-    const { error } = await supabase
-      .from('profiles')
-      .update({
+    try {
+      await updateProfile(profile.id, {
         full_name: fullName.trim() || profile.full_name,
         bio: bio.trim(),
         timezone,
         preferred_unit: unit,
         onboarding_completed: true,
-      })
-      .eq('id', profile.id);
+      });
 
-    // Seed sensible default Mon-Fri 08:00-17:00 availability if none exists yet
-    const { count } = await supabase
-      .from('trainer_availability')
-      .select('id', { count: 'exact', head: true })
-      .eq('trainer_id', profile.id);
+      // Seed sensible default Mon-Fri 08:00-17:00 availability if none exists yet
+      await seedDefaultAvailabilityIfEmpty(profile.id);
 
-    if (!error && (count ?? 0) === 0) {
-      await supabase.from('trainer_availability').insert(
-        [1, 2, 3, 4, 5].map((dow) => ({
-          trainer_id: profile.id,
-          day_of_week: dow,
-          start_time: '08:00',
-          end_time: '17:00',
-          is_active: true,
-        }))
-      );
+      await refreshProfile();
+      toast.success('Trainer profile ready!');
+      navigate('/trainer', { replace: true });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save profile');
+    } finally {
+      setSaving(false);
     }
-
-    setSaving(false);
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-    await refreshProfile();
-    toast.success('Trainer profile ready!');
-    navigate('/trainer', { replace: true });
   };
 
   return (

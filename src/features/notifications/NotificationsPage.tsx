@@ -1,5 +1,5 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CheckCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -7,8 +7,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { EmptyState, PageHeader, Skeleton } from '@/components/ui/feedback';
 import { Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs-switch';
 import { useAuth } from '@/features/auth/AuthContext';
-import { supabase } from '@/lib/supabase';
-import type { NotificationItem, NotificationPreferences } from '@/types/database';
+import { useNotificationsStore } from '@/stores';
+import type { NotificationPreferences } from '@/types/database';
 import { formatDistanceToNow } from 'date-fns';
 import { toast } from 'sonner';
 
@@ -56,79 +56,50 @@ const PREF_ROWS: Array<{
 
 export function NotificationsPage() {
   const { profile } = useAuth();
-  const queryClient = useQueryClient();
 
-  const listQuery = useQuery({
-    queryKey: ['notifications-list', profile?.id],
-    enabled: Boolean(profile?.id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('notifications')
-        .select('*')
-        .eq('user_id', profile!.id)
-        .order('created_at', { ascending: false })
-        .limit(50);
-      if (error) throw error;
-      return (data ?? []) as NotificationItem[];
-    },
-  });
+  const items = useNotificationsStore((s) => s.items);
+  const loading = useNotificationsStore((s) => s.loading);
+  const saving = useNotificationsStore((s) => s.saving);
+  const prefs = useNotificationsStore((s) =>
+    profile?.id ? (s.preferencesByUserId[profile.id] ?? null) : null
+  );
+  const fetchByUser = useNotificationsStore((s) => s.fetchByUser);
+  const fetchPreferences = useNotificationsStore((s) => s.fetchPreferences);
+  const markRead = useNotificationsStore((s) => s.markRead);
+  const markAllRead = useNotificationsStore((s) => s.markAllRead);
+  const upsertPreferences = useNotificationsStore((s) => s.upsertPreferences);
 
-  const prefsQuery = useQuery({
-    queryKey: ['notification-prefs', profile?.id],
-    enabled: Boolean(profile?.id),
-    queryFn: async () => {
-      const { data } = await supabase
-        .from('notification_preferences')
-        .select('*')
-        .eq('user_id', profile!.id)
-        .maybeSingle();
-      return data as NotificationPreferences | null;
-    },
-  });
+  useEffect(() => {
+    if (!profile?.id) return;
+    fetchByUser(profile.id).catch(() => {});
+    fetchPreferences(profile.id).catch(() => {});
+  }, [profile?.id, fetchByUser, fetchPreferences]);
 
-  const markReadMutation = useMutation({
-    mutationFn: async (id: string) => {
-      await supabase
-        .from('notifications')
-        .update({ read_at: new Date().toISOString() })
-        .eq('id', id);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notifications-list'] });
-      queryClient.invalidateQueries({ queryKey: ['unread-notifications-count'] });
-    },
-  });
+  const handleMarkRead = (id: string) => {
+    markRead(id).catch(() => {});
+  };
 
-  const markAllReadMutation = useMutation({
-    mutationFn: async () => {
-      await supabase
-        .from('notifications')
-        .update({ read_at: new Date().toISOString() })
-        .eq('user_id', profile!.id)
-        .is('read_at', null);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notifications-list'] });
-      queryClient.invalidateQueries({ queryKey: ['unread-notifications-count'] });
+  const handleMarkAllRead = async () => {
+    if (!profile?.id) return;
+    try {
+      await markAllRead(profile.id);
       toast.success('All notifications marked read');
-    },
-  });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to mark notifications read');
+    }
+  };
 
-  const updatePrefMutation = useMutation({
-    mutationFn: async (patch: Partial<NotificationPreferences>) => {
-      const { error } = await supabase
-        .from('notification_preferences')
-        .upsert({ user_id: profile!.id, ...patch });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notification-prefs'] });
+  const handleUpdatePref = async (patch: Partial<NotificationPreferences>) => {
+    if (!profile?.id) return;
+    try {
+      await upsertPreferences(profile.id, patch);
       toast.success('Notification preferences saved');
-    },
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Failed to update preferences'),
-  });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to update preferences');
+    }
+  };
 
-  const unreadCount = (listQuery.data ?? []).filter((n) => !n.read_at).length;
+  const unreadCount = items.filter((n) => !n.read_at).length;
 
   return (
     <div className="space-y-5">
@@ -140,8 +111,8 @@ export function NotificationsPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => markAllReadMutation.mutate()}
-              disabled={markAllReadMutation.isPending}
+              onClick={handleMarkAllRead}
+              disabled={saving}
             >
               <CheckCheck className="h-4 w-4" /> Mark all read
             </Button>
@@ -156,16 +127,16 @@ export function NotificationsPage() {
         </TabsList>
 
         <TabsContent value="inbox" className="space-y-2.5">
-          {listQuery.isLoading ? (
+          {loading && items.length === 0 ? (
             <Skeleton className="h-48" />
-          ) : (listQuery.data ?? []).length === 0 ? (
+          ) : items.length === 0 ? (
             <EmptyState
               icon={<Bell className="h-6 w-6" />}
               title="All caught up"
               description="Notifications about invites, workouts, feedback, and bookings will appear here."
             />
           ) : (
-            listQuery.data!.map((item) => {
+            items.map((item) => {
               const unread = !item.read_at;
               return (
                 <Card
@@ -192,7 +163,7 @@ export function NotificationsPage() {
                           size="sm"
                           variant="soft"
                           asChild
-                          onClick={() => unread && markReadMutation.mutate(item.id)}
+                          onClick={() => unread && handleMarkRead(item.id)}
                         >
                           <Link to={item.link_url}>Open</Link>
                         </Button>
@@ -201,7 +172,7 @@ export function NotificationsPage() {
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => markReadMutation.mutate(item.id)}
+                          onClick={() => handleMarkRead(item.id)}
                         >
                           Mark read
                         </Button>
@@ -224,7 +195,7 @@ export function NotificationsPage() {
             </CardHeader>
             <CardContent className="divide-y divide-line-2">
               {PREF_ROWS.map((row) => {
-                const checked = prefsQuery.data ? Boolean(prefsQuery.data[row.key]) : true;
+                const checked = prefs ? Boolean(prefs[row.key]) : true;
                 return (
                   <div
                     key={row.key}
@@ -236,7 +207,7 @@ export function NotificationsPage() {
                     </div>
                     <Switch
                       checked={checked}
-                      onCheckedChange={(val) => updatePrefMutation.mutate({ [row.key]: val })}
+                      onCheckedChange={(val) => handleUpdatePref({ [row.key]: val })}
                       aria-label={row.label}
                     />
                   </div>

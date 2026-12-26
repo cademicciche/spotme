@@ -1,6 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronRight,
   Clock,
@@ -22,10 +21,13 @@ import {
   InviteClientDialog,
   InviteLinkCopyBanner,
 } from '@/features/invitations/InviteClientDialog';
-import { getAppOrigin, supabase } from '@/lib/supabase';
-import type { ClientInvitation, InvitationStatus, TrainerClient } from '@/types/database';
+import { getAppOrigin } from '@/lib/supabase';
+import { useClientInvitationsStore, useTrainerClientsStore } from '@/stores';
+import type { ClientInvitation, InvitationStatus } from '@/types/database';
 import { formatDistanceToNow } from 'date-fns';
 import { toast } from 'sonner';
+
+const EMPTY_IDS: string[] = [];
 
 function getEffectiveInvitationStatus(inv: ClientInvitation): InvitationStatus {
   if (inv.status === 'pending' && new Date(inv.expires_at).getTime() < Date.now()) {
@@ -36,76 +38,69 @@ function getEffectiveInvitationStatus(inv: ClientInvitation): InvitationStatus {
 
 export function TrainerClientsPage() {
   const { profile } = useAuth();
-  const queryClient = useQueryClient();
+  const trainerId = profile?.id ?? null;
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused' | 'ended'>('active');
   const [resentLink, setResentLink] = useState<string | null>(null);
 
-  const clientsQuery = useQuery({
-    queryKey: ['trainer-clients', profile?.id],
-    enabled: Boolean(profile?.id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('trainer_clients')
-        .select('*, client:profiles!trainer_clients_client_id_fkey(*)')
-        .eq('trainer_id', profile!.id)
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as TrainerClient[];
-    },
-  });
+  const clientIds = useTrainerClientsStore((s) =>
+    trainerId ? (s.idsByTrainerId[trainerId] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const clientsById = useTrainerClientsStore((s) => s.byId);
+  const clientsLoading = useTrainerClientsStore((s) => s.loading);
+  const clientsError = useTrainerClientsStore((s) => s.error);
+  const fetchClientsByTrainer = useTrainerClientsStore((s) => s.fetchByTrainer);
 
-  const invitationsQuery = useQuery({
-    queryKey: ['trainer-invitations', profile?.id],
-    enabled: Boolean(profile?.id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('client_invitations')
-        .select('*, initial_plan:workout_plans(id, name)')
-        .eq('trainer_id', profile!.id)
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as ClientInvitation[];
-    },
-  });
+  const invitationIds = useClientInvitationsStore((s) =>
+    trainerId ? (s.idsByTrainerId[trainerId] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const invitationsById = useClientInvitationsStore((s) => s.byId);
+  const invitationsLoading = useClientInvitationsStore((s) => s.loading);
+  const invitationSaving = useClientInvitationsStore((s) => s.saving);
+  const fetchInvitationsByTrainer = useClientInvitationsStore((s) => s.fetchByTrainer);
+  const resendInvitation = useClientInvitationsStore((s) => s.resendInvitation);
+  const revokeInvitation = useClientInvitationsStore((s) => s.revokeInvitation);
 
-  const resendMutation = useMutation({
-    mutationFn: async (invitationId: string) => {
-      const { data, error } = await supabase.rpc('resend_client_invitation', {
-        p_invitation_id: invitationId,
-        p_expires_in_hours: 168,
-      });
-      if (error) throw error;
-      supabase.functions.invoke('send-transactional-email').catch(() => {});
-      return data as { raw_token: string };
-    },
-    onSuccess: (res) => {
+  useEffect(() => {
+    if (!trainerId) return;
+    fetchClientsByTrainer(trainerId).catch(() => {});
+    fetchInvitationsByTrainer(trainerId).catch(() => {});
+  }, [trainerId, fetchClientsByTrainer, fetchInvitationsByTrainer]);
+
+  const clients = useMemo(
+    () => clientIds.map((id) => clientsById[id]).filter((c) => Boolean(c)),
+    [clientIds, clientsById]
+  );
+
+  const invitations = useMemo(
+    () => invitationIds.map((id) => invitationsById[id]).filter((i) => Boolean(i)),
+    [invitationIds, invitationsById]
+  );
+
+  const handleResend = async (invitationId: string) => {
+    try {
+      const res = await resendInvitation(invitationId, trainerId ?? undefined, 168);
       setResentLink(`${getAppOrigin()}/invite/${res.raw_token}`);
-      queryClient.invalidateQueries({ queryKey: ['trainer-invitations'] });
       toast.success('Invitation resent with a fresh 7-day token');
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed to resend invite'),
-  });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to resend invite');
+    }
+  };
 
-  const revokeMutation = useMutation({
-    mutationFn: async (invitationId: string) => {
-      const { error } = await supabase.rpc('revoke_client_invitation', {
-        p_invitation_id: invitationId,
-      });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['trainer-invitations'] });
+  const handleRevoke = async (invitationId: string) => {
+    try {
+      await revokeInvitation(invitationId, trainerId ?? undefined);
       toast.success('Invitation revoked');
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed to revoke invite'),
-  });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to revoke invite');
+    }
+  };
 
   const filteredClients = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (clientsQuery.data ?? []).filter((row) => {
+    return clients.filter((row) => {
       if (statusFilter !== 'all' && row.status !== statusFilter) return false;
       if (!q) return true;
       const name = row.client?.full_name?.toLowerCase() ?? '';
@@ -113,9 +108,9 @@ export function TrainerClientsPage() {
       const goals = row.client?.goals?.toLowerCase() ?? '';
       return name.includes(q) || email.includes(q) || goals.includes(q);
     });
-  }, [clientsQuery.data, search, statusFilter]);
+  }, [clients, search, statusFilter]);
 
-  const pendingInvCount = (invitationsQuery.data ?? []).filter(
+  const pendingInvCount = invitations.filter(
     (inv) => getEffectiveInvitationStatus(inv) === 'pending'
   ).length;
 
@@ -138,7 +133,7 @@ export function TrainerClientsPage() {
       <Tabs defaultValue="directory">
         <TabsList>
           <TabsTrigger value="directory">
-            Directory ({(clientsQuery.data ?? []).filter((c) => c.status === 'active').length})
+            Directory ({clients.filter((c) => c.status === 'active').length})
           </TabsTrigger>
           <TabsTrigger value="invitations">
             Invitations {pendingInvCount > 0 && `(${pendingInvCount} pending)`}
@@ -171,16 +166,16 @@ export function TrainerClientsPage() {
             </NativeSelect>
           </div>
 
-          {clientsQuery.isLoading ? (
+          {clientsLoading && clients.length === 0 ? (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {[1, 2, 3].map((n) => (
                 <Skeleton key={n} className="h-32" />
               ))}
             </div>
-          ) : clientsQuery.isError ? (
+          ) : clientsError && clients.length === 0 ? (
             <ErrorState
-              message={clientsQuery.error.message}
-              onRetry={() => clientsQuery.refetch()}
+              message={clientsError}
+              onRetry={() => trainerId && fetchClientsByTrainer(trainerId)}
             />
           ) : filteredClients.length === 0 ? (
             <EmptyState
@@ -255,12 +250,12 @@ export function TrainerClientsPage() {
         </TabsContent>
 
         <TabsContent value="invitations" className="space-y-3">
-          {invitationsQuery.isLoading ? (
+          {invitationsLoading && invitations.length === 0 ? (
             <div className="space-y-3">
               <Skeleton className="h-20" />
               <Skeleton className="h-20" />
             </div>
-          ) : (invitationsQuery.data ?? []).length === 0 ? (
+          ) : invitations.length === 0 ? (
             <EmptyState
               icon={<Mail className="h-6 w-6" />}
               title="No invitations sent yet"
@@ -273,7 +268,7 @@ export function TrainerClientsPage() {
             />
           ) : (
             <div className="space-y-2.5">
-              {(invitationsQuery.data ?? []).map((inv) => {
+              {invitations.map((inv) => {
                 const eff = getEffectiveInvitationStatus(inv);
                 return (
                   <Card key={inv.id}>
@@ -313,8 +308,8 @@ export function TrainerClientsPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => resendMutation.mutate(inv.id)}
-                            disabled={resendMutation.isPending}
+                            onClick={() => handleResend(inv.id)}
+                            disabled={invitationSaving}
                           >
                             <RefreshCw className="h-3.5 w-3.5" /> Resend &amp; New Link
                           </Button>
@@ -323,8 +318,8 @@ export function TrainerClientsPage() {
                               size="sm"
                               variant="ghost"
                               className="text-destructive hover:text-destructive"
-                              onClick={() => revokeMutation.mutate(inv.id)}
-                              disabled={revokeMutation.isPending}
+                              onClick={() => handleRevoke(inv.id)}
+                              disabled={invitationSaving}
                             >
                               <XCircle className="h-3.5 w-3.5" /> Revoke
                             </Button>

@@ -1,0 +1,123 @@
+import { create } from 'zustand';
+import { supabase } from '@/lib/supabase';
+import type { PlanAssignment } from '@/types/database';
+import {
+  indexById,
+  toErrorMessage,
+  triggerTransactionalEmailDispatch,
+} from '@/stores/helpers';
+import { useWorkoutPlansStore } from '@/stores/workoutPlansStore';
+
+interface PlanAssignmentsStoreState {
+  byId: Record<string, PlanAssignment>;
+  idsByClientId: Record<string, string[]>;
+  loading: boolean;
+  saving: boolean;
+  error: string | null;
+
+  fetchByClient: (
+    clientId: string,
+    opts?: { includeDays?: boolean }
+  ) => Promise<PlanAssignment[]>;
+  assignWorkoutPlan: (params: {
+    plan_id: string;
+    client_id: string;
+    trainer_id?: string;
+    start_date?: string;
+    notes?: string;
+    day_overrides?: Record<string, unknown>;
+  }) => Promise<string>;
+  reset: () => void;
+}
+
+const initialState = {
+  byId: {} as Record<string, PlanAssignment>,
+  idsByClientId: {} as Record<string, string[]>,
+  loading: false,
+  saving: false,
+  error: null as string | null,
+};
+
+export const usePlanAssignmentsStore = create<PlanAssignmentsStoreState>((set, get) => ({
+  ...initialState,
+
+  fetchByClient: async (clientId, opts) => {
+    set({ loading: true, error: null });
+    try {
+      const { data, error } = await supabase
+        .from('plan_assignments')
+        .select(
+          '*, workout_plans(*), plan_versions(*), trainer:profiles!plan_assignments_trainer_id_fkey(id, full_name)'
+        )
+        .eq('client_id', clientId)
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      const rows = (data ?? []) as PlanAssignment[];
+
+      if (opts?.includeDays) {
+        const activeVersionIds = Array.from(
+          new Set(rows.filter((a) => a.status === 'active').map((a) => a.plan_version_id))
+        );
+        await Promise.all(
+          activeVersionIds.map((vid) =>
+            useWorkoutPlansStore.getState().fetchDaysByVersionId(vid)
+          )
+        );
+      }
+
+      set((state) => ({
+        byId: indexById(rows, state.byId),
+        idsByClientId: {
+          ...state.idsByClientId,
+          [clientId]: rows.map((r) => r.id),
+        },
+        loading: false,
+      }));
+      return rows;
+    } catch (err) {
+      const msg = toErrorMessage(err, 'Failed to load plan assignments');
+      set({ loading: false, error: msg });
+      throw err;
+    }
+  },
+
+  assignWorkoutPlan: async ({
+    plan_id,
+    client_id,
+    trainer_id,
+    start_date,
+    notes = '',
+    day_overrides,
+  }) => {
+    set({ saving: true, error: null });
+    try {
+      const { data, error } = await supabase.rpc('assign_workout_plan', {
+        p_plan_id: plan_id,
+        p_client_id: client_id,
+        p_start_date: start_date,
+        p_notes: notes.trim(),
+        ...(day_overrides ? { p_day_overrides: day_overrides } : {}),
+      });
+      if (error) throw error;
+
+      triggerTransactionalEmailDispatch();
+
+      await Promise.all([
+        get().fetchByClient(client_id).catch(() => {}),
+        trainer_id
+          ? useWorkoutPlansStore.getState().fetchPlansByTrainer(trainer_id).catch(() => {})
+          : Promise.resolve(),
+      ]);
+
+      set({ saving: false });
+      return data as string;
+    } catch (err) {
+      const msg = toErrorMessage(err, 'Failed to assign workout plan');
+      set({ saving: false, error: msg });
+      throw err;
+    }
+  },
+
+  reset: () => set({ ...initialState }),
+}));

@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Link2, Mail, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,8 +12,11 @@ import {
 import { Alert } from '@/components/ui/feedback';
 import { Input, Label, NativeSelect } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
-import { getAppOrigin, supabase } from '@/lib/supabase';
+import { getAppOrigin } from '@/lib/supabase';
+import { useClientInvitationsStore, useWorkoutPlansStore } from '@/stores';
 import { toast } from 'sonner';
+
+const EMPTY_IDS: string[] = [];
 
 interface InviteClientDialogProps {
   open: boolean;
@@ -23,29 +25,35 @@ interface InviteClientDialogProps {
 
 export function InviteClientDialog({ open, onOpenChange }: InviteClientDialogProps) {
   const { profile } = useAuth();
-  const queryClient = useQueryClient();
+
+  const plansById = useWorkoutPlansStore((s) => s.plansById);
+  const planIds = useWorkoutPlansStore((s) =>
+    profile?.id ? (s.planIdsByTrainerId[profile.id] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const fetchPlansByTrainer = useWorkoutPlansStore((s) => s.fetchPlansByTrainer);
+  const createInvitation = useClientInvitationsStore((s) => s.createInvitation);
+  const submitting = useClientInvitationsStore((s) => s.saving);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [planId, setPlanId] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [createdLink, setCreatedLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const { data: plans = [] } = useQuery({
-    queryKey: ['trainer-plans-minimal', profile?.id],
-    enabled: Boolean(profile?.id) && open,
-    queryFn: async () => {
-      const { data } = await supabase
-        .from('workout_plans')
-        .select('id, name')
-        .eq('trainer_id', profile!.id)
-        .eq('is_archived', false)
-        .not('current_version_id', 'is', null)
-        .order('name');
-      return data ?? [];
-    },
-  });
+  useEffect(() => {
+    if (profile?.id && open) {
+      fetchPlansByTrainer(profile.id).catch(() => {});
+    }
+  }, [profile?.id, open, fetchPlansByTrainer]);
+
+  const plans = useMemo(
+    () =>
+      planIds
+        .map((id) => plansById[id])
+        .filter((p) => Boolean(p) && !p.is_archived && Boolean(p.current_version_id))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [planIds, plansById]
+  );
 
   const resetAndClose = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -60,32 +68,21 @@ export function InviteClientDialog({ open, onOpenChange }: InviteClientDialogPro
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
+    try {
+      const result = await createInvitation({
+        trainerId: profile?.id,
+        invitee_name: name.trim(),
+        invitee_email: email.trim().toLowerCase(),
+        initial_plan_id: planId || null,
+        expires_in_hours: 168,
+      });
 
-    const { data, error } = await supabase.rpc('create_client_invitation', {
-      p_invitee_name: name.trim(),
-      p_invitee_email: email.trim().toLowerCase(),
-      p_initial_plan_id: planId || null,
-      p_expires_in_hours: 168,
-    });
-
-    if (error) {
-      toast.error(error.message);
-      setSubmitting(false);
-      return;
+      const link = `${getAppOrigin()}/invite/${result.raw_token}`;
+      setCreatedLink(link);
+      toast.success('Invitation created! Share the unique link or let email delivery handle it.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to create invitation');
     }
-
-    const result = data as { raw_token: string; invitation_id: string };
-    const link = `${getAppOrigin()}/invite/${result.raw_token}`;
-    setCreatedLink(link);
-
-    // Best-effort trigger transactional email dispatcher
-    supabase.functions.invoke('send-transactional-email').catch(() => {});
-
-    queryClient.invalidateQueries({ queryKey: ['trainer-invitations'] });
-    queryClient.invalidateQueries({ queryKey: ['trainer-dashboard'] });
-    toast.success('Invitation created! Share the unique link or let email delivery handle it.');
-    setSubmitting(false);
   };
 
   const copyLink = async () => {

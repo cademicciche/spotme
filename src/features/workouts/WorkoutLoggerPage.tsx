@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Check,
@@ -30,13 +29,7 @@ import {
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Input, Textarea } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
-import {
-  enqueueSetUpdate,
-  flushOfflineQueue,
-  loadOfflineQueue,
-  type SyncState,
-} from '@/lib/offlineQueue';
-import { supabase } from '@/lib/supabase';
+import { loadOfflineQueue } from '@/lib/offlineQueue';
 import {
   calculateWorkingVolumeKg,
   displayToKg,
@@ -46,29 +39,48 @@ import {
   formatWeight,
   kgToDisplay,
 } from '@/lib/units';
-import type { WorkoutExercise, WorkoutSession, WorkoutSet } from '@/types/database';
+import { useWorkoutSessionsStore, type CompletionSummary } from '@/stores';
+import type { WorkoutExercise, WorkoutSet } from '@/types/database';
 import { toast } from 'sonner';
 
-interface CompletionSummary {
-  session_id: string;
-  duration_seconds: number;
-  total_volume_kg: number;
-  total_working_sets: number;
-  total_reps: number;
-  pr_count: number;
-}
+const EMPTY_EXERCISES: WorkoutExercise[] = [];
+const EMPTY_PREV_PERF: Record<string, string> = {};
 
 export function WorkoutLoggerPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const { profile } = useAuth();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const unit = profile?.preferred_unit ?? 'lb';
 
-  const [exercises, setExercises] = useState<WorkoutExercise[]>([]);
+  const session = useWorkoutSessionsStore((s) =>
+    sessionId ? (s.byId[sessionId] ?? null) : null
+  );
+  const detailLoading = useWorkoutSessionsStore((s) => s.detailLoading);
+  const error = useWorkoutSessionsStore((s) => s.error);
+  const syncState = useWorkoutSessionsStore((s) => s.syncState);
+  const pendingQueueCount = useWorkoutSessionsStore((s) => s.pendingQueueCount);
+  const finishing = useWorkoutSessionsStore((s) => s.saving);
+  const prevPerfKey = sessionId ? `${sessionId}:${unit}` : '';
+  const prevPerfMap = useWorkoutSessionsStore((s) =>
+    prevPerfKey ? (s.prevPerformanceByKey[prevPerfKey] ?? EMPTY_PREV_PERF) : EMPTY_PREV_PERF
+  );
+
+  const fetchSessionById = useWorkoutSessionsStore((s) => s.fetchSessionById);
+  const fetchPreviousExercisePerformance = useWorkoutSessionsStore(
+    (s) => s.fetchPreviousExercisePerformance
+  );
+  const updateWorkoutSetLocal = useWorkoutSessionsStore((s) => s.updateWorkoutSetLocal);
+  const persistWorkoutSet = useWorkoutSessionsStore((s) => s.persistWorkoutSet);
+  const addWorkoutSet = useWorkoutSessionsStore((s) => s.addWorkoutSet);
+  const toggleSkipWorkoutExercise = useWorkoutSessionsStore((s) => s.toggleSkipWorkoutExercise);
+  const syncOfflineQueue = useWorkoutSessionsStore((s) => s.syncOfflineQueue);
+  const setSyncState = useWorkoutSessionsStore((s) => s.setSyncState);
+  const completeWorkoutSession = useWorkoutSessionsStore((s) => s.completeWorkoutSession);
+
+  const exercises = session?.workout_exercises ?? EMPTY_EXERCISES;
+
   const [sessionNotes, setSessionNotes] = useState('');
-  const [syncState, setSyncState] = useState<SyncState>('saved');
-  const [pendingQueueCount, setPendingQueueCount] = useState(() => loadOfflineQueue().length);
+  const [notesHydratedForId, setNotesHydratedForId] = useState<string | null>(null);
 
   // Elapsed workout timer
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -77,103 +89,50 @@ export function WorkoutLoggerPage() {
   const [restTotalSec, setRestTotalSec] = useState<number>(90);
 
   const [finishModalOpen, setFinishModalOpen] = useState(false);
-  const [finishing, setFinishing] = useState(false);
   const [summary, setSummary] = useState<CompletionSummary | null>(null);
   const debounceTimers = useRef<Record<string, number>>({});
 
-  const sessionQuery = useQuery({
-    queryKey: ['workout-session-live', sessionId],
-    enabled: Boolean(sessionId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('workout_sessions')
-        .select('*, workout_exercises(*, workout_sets(*))')
-        .eq('id', sessionId!)
-        .single();
-      if (error) throw error;
-      return data as WorkoutSession;
-    },
-  });
+  useEffect(() => {
+    if (!sessionId) return;
+    fetchSessionById(sessionId, { applyOfflineOverlay: true }).catch(() => {});
+  }, [sessionId, fetchSessionById]);
+
+  useEffect(() => {
+    if (session && notesHydratedForId !== session.id) {
+      setSessionNotes(session.client_notes ?? '');
+      setNotesHydratedForId(session.id);
+    }
+  }, [session, notesHydratedForId]);
 
   // Fetch previous completed performance for every exercise in this session
   const exerciseIds = useMemo(
     () =>
-      (sessionQuery.data?.workout_exercises ?? [])
+      exercises
         .map((e) => e.exercise_id)
         .filter((id): id is string => Boolean(id)),
-    [sessionQuery.data]
+    [exercises]
   );
+  const exerciseIdsKey = exerciseIds.join(',');
 
-  const prevPerfQuery = useQuery({
-    queryKey: ['prev-exercise-performance', profile?.id, sessionId, exerciseIds.join(',')],
-    enabled: Boolean(profile?.id && exerciseIds.length > 0),
-    queryFn: async () => {
-      const { data } = await supabase
-        .from('workout_exercises')
-        .select(
-          'exercise_id, workout_sets(actual_weight_kg, actual_reps, actual_duration_sec, set_type, is_completed), workout_sessions!inner(id, client_id, status, completed_at)'
-        )
-        .in('exercise_id', exerciseIds)
-        .eq('workout_sessions.client_id', profile!.id)
-        .eq('workout_sessions.status', 'completed')
-        .neq('workout_sessions.id', sessionId!)
-        .order('completed_at', { referencedTable: 'workout_sessions', ascending: false })
-        .limit(40);
-
-      const map: Record<string, string> = {};
-      for (const row of (data ?? []) as unknown as Array<{
-        exercise_id: string;
-        workout_sets: WorkoutSet[];
-      }>) {
-        if (map[row.exercise_id]) continue;
-        const best = row.workout_sets
-          .filter((s) => s.set_type === 'working' && s.is_completed)
-          .sort((a, b) => (b.actual_weight_kg ?? 0) - (a.actual_weight_kg ?? 0))[0];
-        if (best) {
-          if (best.actual_weight_kg != null && best.actual_reps != null) {
-            map[row.exercise_id] = `${formatWeight(best.actual_weight_kg, unit)} × ${best.actual_reps}`;
-          } else if (best.actual_reps != null) {
-            map[row.exercise_id] = `${best.actual_reps} reps`;
-          } else if (best.actual_duration_sec != null) {
-            map[row.exercise_id] = formatDuration(best.actual_duration_sec);
-          }
-        }
-      }
-      return map;
-    },
-  });
-
-  // Hydrate local logger state once session loads, overlaying any unsynced offline edits
   useEffect(() => {
-    if (!sessionQuery.data) return;
-    const queued = loadOfflineQueue();
-    const queueMap = new Map(queued.map((q) => [q.id, q.patch]));
-
-    const sorted = [...(sessionQuery.data.workout_exercises ?? [])]
-      .sort((a, b) => a.sort_order - b.sort_order)
-      .map((ex) => ({
-        ...ex,
-        workout_sets: [...(ex.workout_sets ?? [])]
-          .sort((a, b) => a.set_number - b.set_number)
-          .map((s) => {
-            const pending = queueMap.get(s.id);
-            return pending ? { ...s, ...pending } : s;
-          }),
-      }));
-
-    setExercises(sorted);
-    setSessionNotes(sessionQuery.data.client_notes ?? '');
-  }, [sessionQuery.data]);
+    if (!profile?.id || !sessionId || !exerciseIdsKey) return;
+    fetchPreviousExercisePerformance({
+      clientId: profile.id,
+      sessionId,
+      exerciseIds: exerciseIdsKey.split(','),
+      unit,
+    }).catch(() => {});
+  }, [profile?.id, sessionId, exerciseIdsKey, unit, fetchPreviousExercisePerformance]);
 
   // Elapsed timer
   useEffect(() => {
-    if (!sessionQuery.data?.started_at || summary) return;
-    const startMs = new Date(sessionQuery.data.started_at).getTime();
+    if (!session?.started_at || summary) return;
+    const startMs = new Date(session.started_at).getTime();
     const tick = () => setElapsedSec(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, [sessionQuery.data?.started_at, summary]);
+  }, [session?.started_at, summary]);
 
   // Rest countdown timer
   useEffect(() => {
@@ -193,14 +152,11 @@ export function WorkoutLoggerPage() {
   // Retry offline queue automatically when connectivity returns
   const syncPendingQueue = useCallback(async () => {
     if (loadOfflineQueue().length === 0) return;
-    setSyncState('retrying');
-    const res = await flushOfflineQueue();
-    setPendingQueueCount(res.remaining);
-    setSyncState(res.remaining === 0 ? 'saved' : navigator.onLine ? 'error' : 'offline');
+    const res = await syncOfflineQueue();
     if (res.synced > 0 && res.remaining === 0) {
       toast.success(`Synced ${res.synced} offline edit${res.synced === 1 ? '' : 's'}`);
     }
-  }, []);
+  }, [syncOfflineQueue]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -218,47 +174,7 @@ export function WorkoutLoggerPage() {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
-  }, [syncPendingQueue]);
-
-  // Persist set update with offline queue fallback
-  const persistSetPatch = useCallback(
-    async (setId: string, patch: Partial<WorkoutSet>) => {
-      if (!sessionId) return;
-      const dbPatch = {
-        actual_weight_kg: patch.actual_weight_kg,
-        actual_reps: patch.actual_reps,
-        actual_duration_sec: patch.actual_duration_sec,
-        actual_distance_m: patch.actual_distance_m,
-        rpe: patch.rpe,
-        rir: patch.rir,
-        is_completed: patch.is_completed,
-        completed_at: patch.completed_at,
-        notes: patch.notes,
-      };
-      // Remove undefined keys
-      const cleanPatch = Object.fromEntries(
-        Object.entries(dbPatch).filter(([, v]) => v !== undefined)
-      );
-
-      if (!navigator.onLine) {
-        const q = enqueueSetUpdate({ id: setId, sessionId, patch: cleanPatch });
-        setPendingQueueCount(q.length);
-        setSyncState('offline');
-        return;
-      }
-
-      setSyncState('saving');
-      const { error } = await supabase.from('workout_sets').update(cleanPatch).eq('id', setId);
-      if (error) {
-        const q = enqueueSetUpdate({ id: setId, sessionId, patch: cleanPatch });
-        setPendingQueueCount(q.length);
-        setSyncState(navigator.onLine ? 'error' : 'offline');
-      } else {
-        setSyncState('saved');
-      }
-    },
-    [sessionId]
-  );
+  }, [syncPendingQueue, setSyncState]);
 
   const updateSetField = (
     exId: string,
@@ -266,27 +182,17 @@ export function WorkoutLoggerPage() {
     patch: Partial<WorkoutSet>,
     immediate = false
   ) => {
-    setExercises((prev) =>
-      prev.map((ex) =>
-        ex.id !== exId
-          ? ex
-          : {
-              ...ex,
-              workout_sets: (ex.workout_sets ?? []).map((s) =>
-                s.id === setId ? { ...s, ...patch } : s
-              ),
-            }
-      )
-    );
+    if (!sessionId) return;
+    updateWorkoutSetLocal(sessionId, exId, setId, patch);
 
     if (immediate) {
       window.clearTimeout(debounceTimers.current[setId]);
-      persistSetPatch(setId, patch);
+      persistWorkoutSet(sessionId, setId, patch);
     } else {
       setSyncState('saving');
       window.clearTimeout(debounceTimers.current[setId]);
       debounceTimers.current[setId] = window.setTimeout(() => {
-        persistSetPatch(setId, patch);
+        persistWorkoutSet(sessionId, setId, patch);
       }, 450);
     }
   };
@@ -333,47 +239,20 @@ export function WorkoutLoggerPage() {
 
   const addExtraSet = async (ex: WorkoutExercise) => {
     if (!sessionId) return;
-    const existing = ex.workout_sets ?? [];
-    const last = existing[existing.length - 1];
-    const nextNum = existing.length + 1;
-
-    const { data, error } = await supabase
-      .from('workout_sets')
-      .insert({
-        workout_exercise_id: ex.id,
-        session_id: sessionId,
-        set_number: nextNum,
-        set_type: 'working',
-        prescribed_reps: last?.prescribed_reps ?? null,
-        prescribed_weight_kg: last?.prescribed_weight_kg ?? ex.prescribed_weight_kg,
-        prescribed_duration_sec: last?.prescribed_duration_sec ?? ex.prescribed_duration_sec,
-        prescribed_distance_m: last?.prescribed_distance_m ?? ex.prescribed_distance_m,
-        actual_weight_kg: last?.actual_weight_kg ?? null,
-        actual_reps: last?.actual_reps ?? null,
-      })
-      .select()
-      .single();
-
-    if (error || !data) {
-      toast.error(error?.message ?? 'Could not add set');
-      return;
+    try {
+      await addWorkoutSet(sessionId, ex);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not add set');
     }
-
-    setExercises((prev) =>
-      prev.map((item) =>
-        item.id === ex.id
-          ? { ...item, workout_sets: [...(item.workout_sets ?? []), data as WorkoutSet] }
-          : item
-      )
-    );
   };
 
   const toggleSkipExercise = async (ex: WorkoutExercise) => {
-    const nextSkipped = !ex.is_skipped;
-    setExercises((prev) =>
-      prev.map((item) => (item.id === ex.id ? { ...item, is_skipped: nextSkipped } : item))
-    );
-    await supabase.from('workout_exercises').update({ is_skipped: nextSkipped }).eq('id', ex.id);
+    if (!sessionId) return;
+    try {
+      await toggleSkipWorkoutExercise(sessionId, ex.id, !ex.is_skipped);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update exercise');
+    }
   };
 
   const allSets = useMemo(() => exercises.flatMap((e) => e.workout_sets ?? []), [exercises]);
@@ -389,38 +268,17 @@ export function WorkoutLoggerPage() {
 
   const handleCompleteWorkout = async () => {
     if (!sessionId) return;
-    setFinishing(true);
     try {
-      // Flush any queued offline set edits first
-      if (loadOfflineQueue().length > 0) {
-        const res = await flushOfflineQueue();
-        if (res.remaining > 0) {
-          toast.error('You are offline with unsynced sets. Reconnect before finishing.');
-          setFinishing(false);
-          return;
-        }
-      }
-
-      const { data, error } = await supabase.rpc('complete_workout_session', {
-        p_session_id: sessionId,
-        p_client_notes: sessionNotes.trim(),
-      });
-      if (error) throw error;
-
-      supabase.functions.invoke('send-transactional-email').catch(() => {});
+      const result = await completeWorkoutSession(sessionId, sessionNotes);
       setFinishModalOpen(false);
-      setSummary(data as CompletionSummary);
-      queryClient.invalidateQueries({ queryKey: ['client-home'] });
-      queryClient.invalidateQueries({ queryKey: ['client-workout-history'] });
+      setSummary(result);
       toast.success('Workout completed and synced!');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to complete workout');
-    } finally {
-      setFinishing(false);
     }
   };
 
-  if (sessionQuery.isLoading) {
+  if (detailLoading && !session) {
     return (
       <div className="space-y-4">
         <Skeleton className="h-20" />
@@ -429,12 +287,12 @@ export function WorkoutLoggerPage() {
     );
   }
 
-  if (sessionQuery.isError || !sessionQuery.data) {
+  if (!session) {
     return (
       <ErrorState
         title="Workout session not found"
-        message={sessionQuery.error?.message}
-        onRetry={() => sessionQuery.refetch()}
+        message={error ?? undefined}
+        onRetry={() => sessionId && fetchSessionById(sessionId, { applyOfflineOverlay: true })}
       />
     );
   }
@@ -450,7 +308,7 @@ export function WorkoutLoggerPage() {
             <Badge variant="success" className="mb-2">
               Workout Complete
             </Badge>
-            <h1 className="text-2xl font-extrabold">{sessionQuery.data.title}</h1>
+            <h1 className="text-2xl font-extrabold">{session.title}</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               Great work! Your trainer has been notified and can now review your sets.
             </p>
@@ -518,7 +376,7 @@ export function WorkoutLoggerPage() {
             </Button>
             <div>
               <h1 className="text-base font-extrabold leading-tight">
-                {sessionQuery.data.title}
+                {session.title}
               </h1>
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span className="font-mono font-semibold text-foreground">
@@ -611,7 +469,7 @@ export function WorkoutLoggerPage() {
 
       {/* Exercise Cards */}
       {exercises.map((ex) => {
-        const prevText = ex.exercise_id ? prevPerfQuery.data?.[ex.exercise_id] : null;
+        const prevText = ex.exercise_id ? prevPerfMap[ex.exercise_id] : null;
         return (
           <Card key={ex.id} className={ex.is_skipped ? 'opacity-60' : undefined}>
             <CardHeader className="pb-3">

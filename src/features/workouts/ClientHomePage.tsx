@@ -1,5 +1,5 @@
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
   Calendar,
@@ -16,139 +16,183 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState, Skeleton } from '@/components/ui/feedback';
 import { useAuth } from '@/features/auth/AuthContext';
-import { supabase } from '@/lib/supabase';
 import { formatDateTimeInTz } from '@/lib/timezone';
 import { formatWeight } from '@/lib/units';
 import { WEEKDAY_NAMES } from '@/lib/utils';
-import type {
-  Appointment,
-  PlanAssignment,
-  PlanDay,
-  WorkoutFeedback,
-  WorkoutSession,
-} from '@/types/database';
+import {
+  useAppointmentsStore,
+  usePlanAssignmentsStore,
+  useWorkoutFeedbackStore,
+  useWorkoutPlansStore,
+  useWorkoutSessionsStore,
+} from '@/stores';
+import type { PlanDay } from '@/types/database';
 import { format, startOfWeek } from 'date-fns';
 import { toast } from 'sonner';
+
+const EMPTY_IDS: string[] = [];
+const EMPTY_DAYS: PlanDay[] = [];
 
 export function ClientHomePage() {
   const { profile } = useAuth();
   const navigate = useNavigate();
   const unit = profile?.preferred_unit ?? 'lb';
   const tz = profile?.timezone ?? 'America/New_York';
+  const clientId = profile?.id ?? null;
+  const [initialLoading, setInitialLoading] = useState(true);
 
-  const homeQuery = useQuery({
-    queryKey: ['client-home', profile?.id],
-    enabled: Boolean(profile?.id),
-    queryFn: async () => {
-      const nowIso = new Date().toISOString();
-      const weekStartIso = startOfWeek(new Date(), { weekStartsOn: 1 }).toISOString();
+  const sessionQueryKey = clientId ? `client-home:${clientId}` : '';
+  const sessionIds = useWorkoutSessionsStore((s) =>
+    sessionQueryKey ? (s.idsByQueryKey[sessionQueryKey] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const sessionsById = useWorkoutSessionsStore((s) => s.byId);
+  const recentPRs = useWorkoutSessionsStore((s) => s.recentPrSets);
+  const startingSession = useWorkoutSessionsStore((s) => s.saving);
+  const fetchSessionsByClient = useWorkoutSessionsStore((s) => s.fetchByClient);
+  const fetchRecentPrSets = useWorkoutSessionsStore((s) => s.fetchRecentPrSets);
+  const startWorkoutSession = useWorkoutSessionsStore((s) => s.startWorkoutSession);
 
-      const [inProgressRes, assignmentRes, nextApptRes, weekSessionsRes, feedbackRes, prRes] =
-        await Promise.all([
-          supabase
-            .from('workout_sessions')
-            .select('*')
-            .eq('client_id', profile!.id)
-            .eq('status', 'in_progress')
-            .order('updated_at', { ascending: false })
-            .limit(1)
-            .maybeSingle(),
-          supabase
-            .from('plan_assignments')
-            .select('*, workout_plans(*), trainer:profiles!plan_assignments_trainer_id_fkey(id, full_name)')
-            .eq('client_id', profile!.id)
-            .eq('status', 'active')
-            .order('created_at', { ascending: false })
-            .limit(1)
-            .maybeSingle(),
-          supabase
-            .from('appointments')
-            .select('*, trainer:profiles!appointments_trainer_id_fkey(id, full_name)')
-            .eq('client_id', profile!.id)
-            .eq('status', 'scheduled')
-            .gte('starts_at', nowIso)
-            .order('starts_at', { ascending: true })
-            .limit(1)
-            .maybeSingle(),
-          supabase
-            .from('workout_sessions')
-            .select('id, status, completed_at')
-            .eq('client_id', profile!.id)
-            .eq('status', 'completed')
-            .gte('completed_at', weekStartIso),
-          supabase
-            .from('workout_feedback')
-            .select('*, trainer:profiles!workout_feedback_trainer_id_fkey(id, full_name)')
-            .eq('client_id', profile!.id)
-            .order('created_at', { ascending: false })
-            .limit(3),
-          supabase
-            .from('workout_sets')
-            .select('id, actual_weight_kg, actual_reps, completed_at, workout_exercises!inner(exercise_name)')
-            .eq('is_pr', true)
-            .order('completed_at', { ascending: false })
-            .limit(4),
-        ]);
+  const assignmentIds = usePlanAssignmentsStore((s) =>
+    clientId ? (s.idsByClientId[clientId] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const assignmentsById = usePlanAssignmentsStore((s) => s.byId);
+  const fetchAssignmentsByClient = usePlanAssignmentsStore((s) => s.fetchByClient);
 
-      const activeAssignment = (assignmentRes.data as PlanAssignment | null) ?? null;
-      let planDays: PlanDay[] = [];
-      if (activeAssignment) {
-        const { data: daysData } = await supabase
-          .from('plan_days')
-          .select('*, plan_exercises(id)')
-          .eq('plan_version_id', activeAssignment.plan_version_id)
-          .order('week_number')
-          .order('day_order');
-        planDays = (daysData ?? []) as PlanDay[];
-      }
+  const daysByVersionId = useWorkoutPlansStore((s) => s.daysByVersionId);
 
-      const todayDow = new Date().getDay();
-      const todaysDay =
-        planDays.find((d) => d.day_of_week === todayDow && !d.is_rest_day) ??
-        planDays.find((d) => !d.is_rest_day) ??
-        null;
+  const apptQueryKey = clientId ? `client-home-next:${clientId}` : '';
+  const apptIds = useAppointmentsStore((s) =>
+    apptQueryKey ? (s.idsByQueryKey[apptQueryKey] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const apptsById = useAppointmentsStore((s) => s.byId);
+  const fetchAppointmentsByClient = useAppointmentsStore((s) => s.fetchByClient);
 
-      return {
-        inProgress: (inProgressRes.data as WorkoutSession | null) ?? null,
-        activeAssignment,
-        planDays,
-        todaysDay,
-        nextAppointment: (nextApptRes.data as Appointment | null) ?? null,
-        weeklyCompletedCount: (weekSessionsRes.data ?? []).length,
-        recentFeedback: (feedbackRes.data ?? []) as WorkoutFeedback[],
-        recentPRs: (prRes.data ?? []) as unknown as Array<{
-          id: string;
-          actual_weight_kg: number | null;
-          actual_reps: number | null;
-          completed_at: string | null;
-          workout_exercises: { exercise_name: string };
-        }>,
-      };
-    },
-  });
+  const feedbackIds = useWorkoutFeedbackStore((s) =>
+    clientId ? (s.idsByClientId[clientId] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const feedbackById = useWorkoutFeedbackStore((s) => s.byId);
+  const fetchFeedbackByClient = useWorkoutFeedbackStore((s) => s.fetchByClient);
 
-  const startSessionMutation = useMutation({
-    mutationFn: async ({ assignmentId, dayId }: { assignmentId: string; dayId: string }) => {
-      const { data, error } = await supabase.rpc('start_workout_session', {
-        p_plan_assignment_id: assignmentId,
-        p_plan_day_id: dayId,
-        p_scheduled_date: format(new Date(), 'yyyy-MM-dd'),
+  useEffect(() => {
+    if (!clientId) return;
+    let active = true;
+
+    Promise.all([
+      fetchSessionsByClient(clientId, {
+        queryKey: `client-home:${clientId}`,
+        limit: 40,
+      }),
+      fetchAssignmentsByClient(clientId, { includeDays: true }),
+      fetchAppointmentsByClient(clientId, {
+        queryKey: `client-home-next:${clientId}`,
+        upcomingOnly: true,
+        limit: 1,
+      }),
+      fetchFeedbackByClient(clientId, 3),
+      fetchRecentPrSets(4),
+    ])
+      .catch(() => {})
+      .finally(() => {
+        if (active) setInitialLoading(false);
       });
-      if (error) throw error;
-      return data as string;
-    },
-    onSuccess: (sessionId) => {
-      navigate(`/client/workouts/log/${sessionId}`);
-    },
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Could not start workout'),
-  });
 
-  const d = homeQuery.data;
+    return () => {
+      active = false;
+    };
+  }, [
+    clientId,
+    fetchSessionsByClient,
+    fetchAssignmentsByClient,
+    fetchAppointmentsByClient,
+    fetchFeedbackByClient,
+    fetchRecentPrSets,
+  ]);
+
+  const homeData = useMemo(() => {
+    const sessions = sessionIds.map((id) => sessionsById[id]).filter((s) => Boolean(s));
+    const inProgress =
+      sessions
+        .filter((s) => s.status === 'in_progress')
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0] ?? null;
+
+    const weekStartMs = startOfWeek(new Date(), { weekStartsOn: 1 }).getTime();
+    const weeklyCompletedCount = sessions.filter(
+      (s) =>
+        s.status === 'completed' &&
+        s.completed_at != null &&
+        new Date(s.completed_at).getTime() >= weekStartMs
+    ).length;
+
+    const activeAssignment =
+      assignmentIds
+        .map((id) => assignmentsById[id])
+        .find((a) => Boolean(a) && a.status === 'active') ?? null;
+
+    const planDays = activeAssignment
+      ? (daysByVersionId[activeAssignment.plan_version_id] ?? EMPTY_DAYS)
+      : EMPTY_DAYS;
+
+    const todayDow = new Date().getDay();
+    const todaysDay =
+      planDays.find((d) => d.day_of_week === todayDow && !d.is_rest_day) ??
+      planDays.find((d) => !d.is_rest_day) ??
+      null;
+
+    const nextAppointment = apptIds[0] ? (apptsById[apptIds[0]] ?? null) : null;
+    const recentFeedback = feedbackIds
+      .slice(0, 3)
+      .map((id) => feedbackById[id])
+      .filter((f) => Boolean(f));
+
+    return {
+      inProgress,
+      activeAssignment,
+      planDays,
+      todaysDay,
+      nextAppointment,
+      weeklyCompletedCount,
+      recentFeedback,
+      recentPRs,
+    };
+  }, [
+    sessionIds,
+    sessionsById,
+    assignmentIds,
+    assignmentsById,
+    daysByVersionId,
+    apptIds,
+    apptsById,
+    feedbackIds,
+    feedbackById,
+    recentPRs,
+  ]);
+
+  const handleStartSession = async (assignmentId: string, dayId: string) => {
+    try {
+      const sessionId = await startWorkoutSession({
+        plan_assignment_id: assignmentId,
+        plan_day_id: dayId,
+        scheduled_date: format(new Date(), 'yyyy-MM-dd'),
+      });
+      navigate(`/client/workouts/log/${sessionId}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not start workout');
+    }
+  };
+
+  const d = homeData;
+  const isLoading =
+    initialLoading &&
+    !d.inProgress &&
+    !d.activeAssignment &&
+    !d.nextAppointment &&
+    d.recentFeedback.length === 0;
+
   const targetWeeklySessions = Math.max(
     1,
-    (d?.planDays ?? []).filter((day) => !day.is_rest_day && day.week_number === 1).length || 3
+    d.planDays.filter((day) => !day.is_rest_day && day.week_number === 1).length || 3
   );
-  const weeklyPct = Math.min(100, Math.round(((d?.weeklyCompletedCount ?? 0) / targetWeeklySessions) * 100));
+  const weeklyPct = Math.min(100, Math.round((d.weeklyCompletedCount / targetWeeklySessions) * 100));
 
   return (
     <div className="space-y-5">
@@ -161,7 +205,7 @@ export function ClientHomePage() {
         </h1>
       </div>
 
-      {homeQuery.isLoading ? (
+      {isLoading ? (
         <div className="space-y-4">
           <Skeleton className="h-44" />
           <div className="grid gap-4 sm:grid-cols-2">
@@ -215,16 +259,13 @@ export function ClientHomePage() {
                   <Button
                     size="lg"
                     className="w-full sm:w-auto"
-                    disabled={startSessionMutation.isPending}
+                    disabled={startingSession}
                     onClick={() =>
-                      startSessionMutation.mutate({
-                        assignmentId: d.activeAssignment!.id,
-                        dayId: d.todaysDay!.id,
-                      })
+                      handleStartSession(d.activeAssignment!.id, d.todaysDay!.id)
                     }
                   >
                     <Play className="h-4 w-4 fill-current" />
-                    {startSessionMutation.isPending ? 'Starting...' : 'Start Workout'}
+                    {startingSession ? 'Starting...' : 'Start Workout'}
                   </Button>
                 </div>
               ) : (

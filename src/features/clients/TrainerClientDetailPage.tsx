@@ -1,6 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Calendar,
@@ -28,27 +27,30 @@ import { EmptyState, ErrorState, Skeleton, UserAvatar } from '@/components/ui/fe
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs-switch';
 import { useAuth } from '@/features/auth/AuthContext';
-import { supabase } from '@/lib/supabase';
 import { formatDateTimeInTz } from '@/lib/timezone';
 import { formatDistance, formatDuration, formatVolume, formatWeight } from '@/lib/units';
-import type {
-  Appointment,
-  PlanAssignment,
-  Profile,
-  RelationshipStatus,
-  TrainerClient,
-  TrainerNote,
-  WorkoutSession,
-} from '@/types/database';
+import {
+  trainerNotePairKey,
+  useAppointmentsStore,
+  usePlanAssignmentsStore,
+  useTrainerClientsStore,
+  useTrainerNotesStore,
+  useWorkoutFeedbackStore,
+  useWorkoutPlansStore,
+  useWorkoutSessionsStore,
+} from '@/stores';
+import type { Profile, RelationshipStatus, TrainerClient } from '@/types/database';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+
+const EMPTY_IDS: string[] = [];
 
 export function TrainerClientDetailPage() {
   const { clientId } = useParams<{ clientId: string }>();
   const [searchParams] = useSearchParams();
   const initialSessionId = searchParams.get('session');
   const { profile } = useAuth();
-  const queryClient = useQueryClient();
+  const trainerId = profile?.id ?? null;
 
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(initialSessionId);
   const [feedbackComment, setFeedbackComment] = useState('');
@@ -57,190 +59,209 @@ export function TrainerClientDetailPage() {
   const [assignPlanId, setAssignPlanId] = useState('');
   const [assignStartDate, setAssignStartDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [assignNotes, setAssignNotes] = useState('');
+  const [relLoaded, setRelLoaded] = useState(false);
 
   const unit = profile?.preferred_unit ?? 'lb';
   const tz = profile?.timezone ?? 'America/New_York';
 
-  const relQuery = useQuery({
-    queryKey: ['trainer-client-rel', profile?.id, clientId],
-    enabled: Boolean(profile?.id && clientId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('trainer_clients')
-        .select('*, client:profiles!trainer_clients_client_id_fkey(*)')
-        .eq('trainer_id', profile!.id)
-        .eq('client_id', clientId!)
-        .maybeSingle();
-      if (error) throw error;
-      return data as (TrainerClient & { client: Profile }) | null;
-    },
-  });
+  const relById = useTrainerClientsStore((s) => s.byId);
+  const relDetailLoading = useTrainerClientsStore((s) => s.detailLoading);
+  const relError = useTrainerClientsStore((s) => s.error);
+  const fetchRelationship = useTrainerClientsStore((s) => s.fetchRelationship);
+  const updateRelationshipStatus = useTrainerClientsStore((s) => s.updateRelationshipStatus);
 
-  const assignmentsQuery = useQuery({
-    queryKey: ['client-assignments-by-trainer', clientId],
-    enabled: Boolean(clientId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('plan_assignments')
-        .select('*, workout_plans(*), plan_versions(*)')
-        .eq('client_id', clientId!)
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as PlanAssignment[];
-    },
-  });
+  const assignmentIds = usePlanAssignmentsStore((s) =>
+    clientId ? (s.idsByClientId[clientId] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const assignmentsById = usePlanAssignmentsStore((s) => s.byId);
+  const assigningPlan = usePlanAssignmentsStore((s) => s.saving);
+  const fetchAssignmentsByClient = usePlanAssignmentsStore((s) => s.fetchByClient);
+  const assignWorkoutPlan = usePlanAssignmentsStore((s) => s.assignWorkoutPlan);
 
-  const sessionsQuery = useQuery({
-    queryKey: ['client-sessions-detail', clientId],
-    enabled: Boolean(clientId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('workout_sessions')
-        .select(
-          '*, workout_exercises(*, workout_sets(*)), workout_feedback(*, trainer:profiles!workout_feedback_trainer_id_fkey(id, full_name, avatar_url))'
-        )
-        .eq('client_id', clientId!)
-        .order('created_at', { ascending: false })
-        .limit(30);
-      if (error) throw error;
-      return (data ?? []) as WorkoutSession[];
-    },
-  });
+  const sessionQueryKey = clientId ? `client-detail:${clientId}` : '';
+  const sessionIds = useWorkoutSessionsStore((s) =>
+    sessionQueryKey ? (s.idsByQueryKey[sessionQueryKey] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const sessionsById = useWorkoutSessionsStore((s) => s.byId);
+  const fetchSessionsByClient = useWorkoutSessionsStore((s) => s.fetchByClient);
 
-  const appointmentsQuery = useQuery({
-    queryKey: ['client-appointments-detail', clientId],
-    enabled: Boolean(clientId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('appointments')
-        .select('*')
-        .eq('client_id', clientId!)
-        .order('starts_at', { ascending: false })
-        .limit(15);
-      if (error) throw error;
-      return (data ?? []) as Appointment[];
-    },
-  });
+  const apptQueryKey = clientId ? `client-detail:${clientId}` : '';
+  const apptIds = useAppointmentsStore((s) =>
+    apptQueryKey ? (s.idsByQueryKey[apptQueryKey] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const apptsById = useAppointmentsStore((s) => s.byId);
+  const fetchAppointmentsByClient = useAppointmentsStore((s) => s.fetchByClient);
 
-  const notesQuery = useQuery({
-    queryKey: ['trainer-private-notes', profile?.id, clientId],
-    enabled: Boolean(profile?.id && clientId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('trainer_notes')
-        .select('*')
-        .eq('trainer_id', profile!.id)
-        .eq('client_id', clientId!)
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as TrainerNote[];
-    },
-  });
+  const notesKey = trainerId && clientId ? trainerNotePairKey(trainerId, clientId) : '';
+  const noteIds = useTrainerNotesStore((s) =>
+    notesKey ? (s.idsByPairKey[notesKey] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const notesById = useTrainerNotesStore((s) => s.byId);
+  const noteSaving = useTrainerNotesStore((s) => s.saving);
+  const fetchNotes = useTrainerNotesStore((s) => s.fetchByTrainerAndClient);
+  const createNote = useTrainerNotesStore((s) => s.createNote);
+  const deleteNote = useTrainerNotesStore((s) => s.deleteNote);
 
-  const trainerPlansQuery = useQuery({
-    queryKey: ['trainer-plans-for-assign', profile?.id],
-    enabled: Boolean(profile?.id) && assignOpen,
-    queryFn: async () => {
-      const { data } = await supabase
-        .from('workout_plans')
-        .select('id, name, duration_weeks')
-        .eq('trainer_id', profile!.id)
-        .eq('is_archived', false)
-        .not('current_version_id', 'is', null)
-        .order('name');
-      return data ?? [];
-    },
-  });
+  const feedbackSaving = useWorkoutFeedbackStore((s) => s.saving);
+  const addFeedback = useWorkoutFeedbackStore((s) => s.addFeedback);
 
-  const updateRelStatus = useMutation({
-    mutationFn: async (status: RelationshipStatus) => {
-      const { error } = await supabase
-        .from('trainer_clients')
-        .update({
-          status,
-          ended_at: status === 'ended' ? new Date().toISOString() : null,
-        })
-        .eq('trainer_id', profile!.id)
-        .eq('client_id', clientId!);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['trainer-client-rel'] });
-      queryClient.invalidateQueries({ queryKey: ['trainer-clients'] });
-      toast.success('Relationship status updated');
-    },
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Update failed'),
-  });
+  const trainerPlanIds = useWorkoutPlansStore((s) =>
+    trainerId ? (s.planIdsByTrainerId[trainerId] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const plansById = useWorkoutPlansStore((s) => s.plansById);
+  const fetchPlansByTrainer = useWorkoutPlansStore((s) => s.fetchPlansByTrainer);
 
-  const assignMutation = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase.rpc('assign_workout_plan', {
-        p_plan_id: assignPlanId,
-        p_client_id: clientId!,
-        p_start_date: assignStartDate,
-        p_notes: assignNotes.trim(),
+  useEffect(() => {
+    if (!trainerId || !clientId) return;
+    let active = true;
+    setRelLoaded(false);
+
+    fetchRelationship(trainerId, clientId)
+      .catch(() => {})
+      .finally(() => {
+        if (active) setRelLoaded(true);
       });
-      if (error) throw error;
-      supabase.functions.invoke('send-transactional-email').catch(() => {});
-    },
-    onSuccess: () => {
+
+    fetchAssignmentsByClient(clientId).catch(() => {});
+    fetchSessionsByClient(clientId, {
+      queryKey: `client-detail:${clientId}`,
+      includeExercisesAndSets: true,
+      includeFeedback: true,
+      limit: 30,
+    }).catch(() => {});
+    fetchAppointmentsByClient(clientId, {
+      queryKey: `client-detail:${clientId}`,
+      ascending: false,
+      limit: 15,
+    }).catch(() => {});
+    fetchNotes(trainerId, clientId).catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [
+    trainerId,
+    clientId,
+    fetchRelationship,
+    fetchAssignmentsByClient,
+    fetchSessionsByClient,
+    fetchAppointmentsByClient,
+    fetchNotes,
+  ]);
+
+  useEffect(() => {
+    if (trainerId && assignOpen) {
+      fetchPlansByTrainer(trainerId).catch(() => {});
+    }
+  }, [trainerId, assignOpen, fetchPlansByTrainer]);
+
+  const rel = useMemo(() => {
+    if (!trainerId || !clientId) return null;
+    const found = Object.values(relById).find(
+      (r) => r.trainer_id === trainerId && r.client_id === clientId && Boolean(r.client)
+    );
+    return (found as (TrainerClient & { client: Profile }) | undefined) ?? null;
+  }, [relById, trainerId, clientId]);
+
+  const assignments = useMemo(
+    () => assignmentIds.map((id) => assignmentsById[id]).filter((a) => Boolean(a)),
+    [assignmentIds, assignmentsById]
+  );
+
+  const sessions = useMemo(
+    () => sessionIds.map((id) => sessionsById[id]).filter((s) => Boolean(s)),
+    [sessionIds, sessionsById]
+  );
+
+  const appointments = useMemo(
+    () => apptIds.map((id) => apptsById[id]).filter((a) => Boolean(a)),
+    [apptIds, apptsById]
+  );
+
+  const notes = useMemo(
+    () => noteIds.map((id) => notesById[id]).filter((n) => Boolean(n)),
+    [noteIds, notesById]
+  );
+
+  const trainerPlans = useMemo(
+    () =>
+      trainerPlanIds
+        .map((id) => plansById[id])
+        .filter((p) => Boolean(p) && !p.is_archived && Boolean(p.current_version_id))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [trainerPlanIds, plansById]
+  );
+
+  const handleUpdateRelStatus = async (status: RelationshipStatus) => {
+    if (!trainerId || !clientId) return;
+    try {
+      await updateRelationshipStatus(trainerId, clientId, status);
+      toast.success('Relationship status updated');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Update failed');
+    }
+  };
+
+  const handleAssignPlan = async () => {
+    if (!trainerId || !clientId || !assignPlanId) return;
+    try {
+      await assignWorkoutPlan({
+        plan_id: assignPlanId,
+        client_id: clientId,
+        trainer_id: trainerId,
+        start_date: assignStartDate,
+        notes: assignNotes,
+      });
       setAssignOpen(false);
       setAssignPlanId('');
       setAssignNotes('');
-      queryClient.invalidateQueries({ queryKey: ['client-assignments-by-trainer', clientId] });
       toast.success('Workout plan assigned to client');
-    },
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Could not assign plan'),
-  });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not assign plan');
+    }
+  };
 
-  const addNoteMutation = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase.from('trainer_notes').insert({
-        trainer_id: profile!.id,
-        client_id: clientId!,
+  const handleAddNote = async () => {
+    if (!trainerId || !clientId || !noteContent.trim()) return;
+    try {
+      await createNote({
+        trainer_id: trainerId,
+        client_id: clientId,
         content: noteContent.trim(),
       });
-      if (error) throw error;
-    },
-    onSuccess: () => {
       setNoteContent('');
-      queryClient.invalidateQueries({ queryKey: ['trainer-private-notes', profile?.id, clientId] });
       toast.success('Private note saved');
-    },
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Failed to save note'),
-  });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to save note');
+    }
+  };
 
-  const deleteNoteMutation = useMutation({
-    mutationFn: async (noteId: string) => {
-      const { error } = await supabase.from('trainer_notes').delete().eq('id', noteId);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['trainer-private-notes', profile?.id, clientId] });
+  const handleDeleteNote = async (noteId: string) => {
+    try {
+      await deleteNote(noteId);
       toast.success('Private note deleted');
-    },
-  });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to delete note');
+    }
+  };
 
-  const addFeedbackMutation = useMutation({
-    mutationFn: async (sessionId: string) => {
-      const { error } = await supabase.from('workout_feedback').insert({
+  const handleAddFeedback = async (sessionId: string) => {
+    if (!trainerId || !clientId || !feedbackComment.trim()) return;
+    try {
+      await addFeedback({
         workout_session_id: sessionId,
-        trainer_id: profile!.id,
-        client_id: clientId!,
+        trainer_id: trainerId,
+        client_id: clientId,
         comment: feedbackComment.trim(),
       });
-      if (error) throw error;
-      supabase.functions.invoke('send-transactional-email').catch(() => {});
-    },
-    onSuccess: () => {
       setFeedbackComment('');
-      queryClient.invalidateQueries({ queryKey: ['client-sessions-detail', clientId] });
       toast.success('Feedback shared with client');
-    },
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Failed to post feedback'),
-  });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to post feedback');
+    }
+  };
 
-  if (relQuery.isLoading) {
+  if ((relDetailLoading || !relLoaded) && !rel) {
     return (
       <div className="space-y-4">
         <Skeleton className="h-24" />
@@ -249,7 +270,7 @@ export function TrainerClientDetailPage() {
     );
   }
 
-  if (relQuery.isError || !relQuery.data) {
+  if (relError && !rel) {
     return (
       <ErrorState
         title="Client not accessible"
@@ -258,9 +279,16 @@ export function TrainerClientDetailPage() {
     );
   }
 
-  const rel = relQuery.data;
+  if (!rel) {
+    return (
+      <ErrorState
+        title="Client not accessible"
+        message="This client is not actively linked to your trainer account."
+      />
+    );
+  }
+
   const client = rel.client;
-  const sessions = sessionsQuery.data ?? [];
   const activeSession =
     sessions.find((s) => s.id === selectedSessionId) ?? sessions[0] ?? null;
 
@@ -325,7 +353,7 @@ export function TrainerClientDetailPage() {
             <NativeSelect
               aria-label="Relationship status"
               value={rel.status}
-              onChange={(e) => updateRelStatus.mutate(e.target.value as RelationshipStatus)}
+              onChange={(e) => handleUpdateRelStatus(e.target.value as RelationshipStatus)}
               className="w-32"
             >
               <option value="active">Active</option>
@@ -339,11 +367,11 @@ export function TrainerClientDetailPage() {
       <Tabs defaultValue={initialSessionId ? 'workouts' : 'workouts'}>
         <TabsList className="flex-wrap h-auto">
           <TabsTrigger value="workouts">Workouts ({sessions.length})</TabsTrigger>
-          <TabsTrigger value="plans">Assigned Plans ({(assignmentsQuery.data ?? []).length})</TabsTrigger>
+          <TabsTrigger value="plans">Assigned Plans ({assignments.length})</TabsTrigger>
           <TabsTrigger value="appointments">
-            Appointments ({(appointmentsQuery.data ?? []).length})
+            Appointments ({appointments.length})
           </TabsTrigger>
-          <TabsTrigger value="notes">Private Notes ({(notesQuery.data ?? []).length})</TabsTrigger>
+          <TabsTrigger value="notes">Private Notes ({notes.length})</TabsTrigger>
         </TabsList>
 
         {/* WORKOUT HISTORY & PRESCRIBED VS ACTUAL REVIEW */}
@@ -556,7 +584,7 @@ export function TrainerClientDetailPage() {
                       onSubmit={(e) => {
                         e.preventDefault();
                         if (!feedbackComment.trim()) return;
-                        addFeedbackMutation.mutate(activeSession.id);
+                        handleAddFeedback(activeSession.id);
                       }}
                       className="mt-3 flex gap-2"
                     >
@@ -567,7 +595,7 @@ export function TrainerClientDetailPage() {
                       />
                       <Button
                         type="submit"
-                        disabled={!feedbackComment.trim() || addFeedbackMutation.isPending}
+                        disabled={!feedbackComment.trim() || feedbackSaving}
                       >
                         <Send className="h-4 w-4" /> Post
                       </Button>
@@ -586,7 +614,7 @@ export function TrainerClientDetailPage() {
 
         {/* ASSIGNED PLANS */}
         <TabsContent value="plans" className="space-y-3">
-          {(assignmentsQuery.data ?? []).length === 0 ? (
+          {assignments.length === 0 ? (
             <EmptyState
               icon={<ClipboardList className="h-5 w-5" />}
               title="No workout plans assigned"
@@ -598,7 +626,7 @@ export function TrainerClientDetailPage() {
               }
             />
           ) : (
-            (assignmentsQuery.data ?? []).map((a) => (
+            assignments.map((a) => (
               <Card key={a.id}>
                 <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div>
@@ -626,7 +654,7 @@ export function TrainerClientDetailPage() {
 
         {/* APPOINTMENTS */}
         <TabsContent value="appointments" className="space-y-3">
-          {(appointmentsQuery.data ?? []).length === 0 ? (
+          {appointments.length === 0 ? (
             <EmptyState
               icon={<Calendar className="h-5 w-5" />}
               title="No appointments scheduled"
@@ -638,7 +666,7 @@ export function TrainerClientDetailPage() {
               }
             />
           ) : (
-            (appointmentsQuery.data ?? []).map((appt) => (
+            appointments.map((appt) => (
               <Card key={appt.id}>
                 <CardContent className="flex flex-wrap items-center justify-between gap-2 p-4">
                   <div>
@@ -686,7 +714,7 @@ export function TrainerClientDetailPage() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!noteContent.trim()) return;
-                  addNoteMutation.mutate();
+                  handleAddNote();
                 }}
                 className="space-y-2.5"
               >
@@ -697,17 +725,17 @@ export function TrainerClientDetailPage() {
                 />
                 <Button
                   type="submit"
-                  disabled={!noteContent.trim() || addNoteMutation.isPending}
+                  disabled={!noteContent.trim() || noteSaving}
                 >
                   Save private note
                 </Button>
               </form>
 
               <div className="space-y-2.5">
-                {(notesQuery.data ?? []).length === 0 ? (
+                {notes.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No private notes recorded yet.</p>
                 ) : (
-                  (notesQuery.data ?? []).map((note) => (
+                  notes.map((note) => (
                     <div
                       key={note.id}
                       className="flex items-start justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3.5"
@@ -722,7 +750,7 @@ export function TrainerClientDetailPage() {
                         variant="ghost"
                         size="icon-sm"
                         aria-label="Delete private note"
-                        onClick={() => deleteNoteMutation.mutate(note.id)}
+                        onClick={() => handleDeleteNote(note.id)}
                       >
                         <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" />
                       </Button>
@@ -749,7 +777,7 @@ export function TrainerClientDetailPage() {
             onSubmit={(e) => {
               e.preventDefault();
               if (!assignPlanId) return;
-              assignMutation.mutate();
+              handleAssignPlan();
             }}
             className="space-y-4"
           >
@@ -762,7 +790,7 @@ export function TrainerClientDetailPage() {
                 onChange={(e) => setAssignPlanId(e.target.value)}
               >
                 <option value="">Select a plan...</option>
-                {(trainerPlansQuery.data ?? []).map((p) => (
+                {trainerPlans.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} ({p.duration_weeks}w)
                   </option>
@@ -792,8 +820,8 @@ export function TrainerClientDetailPage() {
               <Button type="button" variant="outline" onClick={() => setAssignOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={!assignPlanId || assignMutation.isPending}>
-                {assignMutation.isPending ? 'Assigning...' : 'Assign Plan'}
+              <Button type="submit" disabled={!assignPlanId || assigningPlan}>
+                {assigningPlan ? 'Assigning...' : 'Assign Plan'}
               </Button>
             </DialogFooter>
           </form>

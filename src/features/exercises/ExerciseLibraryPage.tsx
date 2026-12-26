@@ -1,5 +1,4 @@
-import { useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
 import { Dumbbell, Edit2, Plus, Search, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,7 +14,7 @@ import {
 import { EmptyState, ErrorState, PageHeader, Skeleton } from '@/components/ui/feedback';
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
-import { supabase } from '@/lib/supabase';
+import { useExercisesStore } from '@/stores';
 import type {
   Exercise,
   ExerciseDifficulty,
@@ -99,7 +98,14 @@ const emptyForm: ExerciseFormState = {
 
 export function ExerciseLibraryPage() {
   const { profile } = useAuth();
-  const queryClient = useQueryClient();
+
+  const exercises = useExercisesStore((s) => s.items);
+  const loading = useExercisesStore((s) => s.loading);
+  const saving = useExercisesStore((s) => s.saving);
+  const error = useExercisesStore((s) => s.error);
+  const fetchExercises = useExercisesStore((s) => s.fetchExercises);
+  const saveExercise = useExercisesStore((s) => s.saveExercise);
+  const archiveExercise = useExercisesStore((s) => s.archiveExercise);
 
   const [search, setSearch] = useState('');
   const [muscleFilter, setMuscleFilter] = useState('all');
@@ -111,75 +117,54 @@ export function ExerciseLibraryPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [form, setForm] = useState<ExerciseFormState>(emptyForm);
 
-  const exercisesQuery = useQuery({
-    queryKey: ['exercises-library', profile?.id],
-    enabled: Boolean(profile?.id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('exercises')
-        .select('*')
-        .eq('is_archived', false)
-        .order('name', { ascending: true });
-      if (error) throw error;
-      return (data ?? []) as Exercise[];
-    },
-  });
+  useEffect(() => {
+    if (!profile?.id) return;
+    fetchExercises().catch(() => {});
+  }, [profile?.id, fetchExercises]);
 
-  const saveMutation = useMutation({
-    mutationFn: async (state: ExerciseFormState) => {
-      const payload = {
-        owner_trainer_id: profile!.id,
-        name: state.name.trim(),
-        instructions: state.instructions.trim(),
-        equipment: state.equipment,
-        exercise_type: state.exercise_type,
-        difficulty: state.difficulty,
-        measurement_type: state.measurement_type,
-        primary_muscles: state.primary_muscles
-          .split(',')
-          .map((m) => m.trim().toLowerCase())
-          .filter(Boolean),
-        secondary_muscles: state.secondary_muscles
-          .split(',')
-          .map((m) => m.trim().toLowerCase())
-          .filter(Boolean),
-        demo_media_url: state.demo_media_url.trim() || null,
-      };
+  const handleSaveExercise = async (state: ExerciseFormState) => {
+    if (!profile?.id) return;
+    const payload = {
+      owner_trainer_id: profile.id,
+      name: state.name.trim(),
+      instructions: state.instructions.trim(),
+      equipment: state.equipment,
+      exercise_type: state.exercise_type,
+      difficulty: state.difficulty,
+      measurement_type: state.measurement_type,
+      primary_muscles: state.primary_muscles
+        .split(',')
+        .map((m) => m.trim().toLowerCase())
+        .filter(Boolean),
+      secondary_muscles: state.secondary_muscles
+        .split(',')
+        .map((m) => m.trim().toLowerCase())
+        .filter(Boolean),
+      demo_media_url: state.demo_media_url.trim() || null,
+    };
 
-      if (state.id) {
-        const { error } = await supabase.from('exercises').update(payload).eq('id', state.id);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.from('exercises').insert(payload);
-        if (error) throw error;
-      }
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['exercises-library'] });
+    try {
+      await saveExercise(payload, state.id);
       setDialogOpen(false);
       setForm(emptyForm);
-      toast.success(form.id ? 'Custom exercise updated' : 'Custom exercise created');
-    },
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Failed to save exercise'),
-  });
+      toast.success(state.id ? 'Custom exercise updated' : 'Custom exercise created');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to save exercise');
+    }
+  };
 
-  const archiveMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from('exercises')
-        .update({ is_archived: true })
-        .eq('id', id);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['exercises-library'] });
+  const handleArchiveExercise = async (id: string) => {
+    try {
+      await archiveExercise(id);
       toast.success('Custom exercise archived');
-    },
-  });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to archive exercise');
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (exercisesQuery.data ?? []).filter((ex) => {
+    return exercises.filter((ex) => {
       if (scopeFilter === 'custom' && ex.owner_trainer_id !== profile?.id) return false;
       if (scopeFilter === 'global' && ex.owner_trainer_id !== null) return false;
       if (equipmentFilter !== 'all' && ex.equipment !== equipmentFilter) return false;
@@ -200,7 +185,7 @@ export function ExerciseLibraryPage() {
       );
     });
   }, [
-    exercisesQuery.data,
+    exercises,
     search,
     muscleFilter,
     equipmentFilter,
@@ -317,17 +302,14 @@ export function ExerciseLibraryPage() {
         </CardContent>
       </Card>
 
-      {exercisesQuery.isLoading ? (
+      {loading && exercises.length === 0 ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3, 4, 5, 6].map((n) => (
             <Skeleton key={n} className="h-36" />
           ))}
         </div>
-      ) : exercisesQuery.isError ? (
-        <ErrorState
-          message={exercisesQuery.error.message}
-          onRetry={() => exercisesQuery.refetch()}
-        />
+      ) : error && exercises.length === 0 ? (
+        <ErrorState message={error} onRetry={() => fetchExercises()} />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Dumbbell className="h-6 w-6" />}
@@ -367,7 +349,7 @@ export function ExerciseLibraryPage() {
                           variant="ghost"
                           size="icon-sm"
                           aria-label={`Archive ${ex.name}`}
-                          onClick={() => archiveMutation.mutate(ex.id)}
+                          onClick={() => handleArchiveExercise(ex.id)}
                         >
                           <Trash2 className="h-3.5 w-3.5 text-destructive" />
                         </Button>
@@ -418,7 +400,7 @@ export function ExerciseLibraryPage() {
             onSubmit={(e) => {
               e.preventDefault();
               if (!form.name.trim()) return;
-              saveMutation.mutate(form);
+              handleSaveExercise(form);
             }}
             className="space-y-4"
           >
@@ -546,8 +528,8 @@ export function ExerciseLibraryPage() {
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? 'Saving...' : 'Save Exercise'}
+              <Button type="submit" disabled={saving}>
+                {saving ? 'Saving...' : 'Save Exercise'}
               </Button>
             </DialogFooter>
           </form>

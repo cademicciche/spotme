@@ -1,6 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
   ClipboardList,
@@ -24,187 +23,113 @@ import {
 import { EmptyState, ErrorState, PageHeader, Skeleton } from '@/components/ui/feedback';
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
-import { supabase } from '@/lib/supabase';
-import type { PlanDay, TrainerClient, WorkoutPlan } from '@/types/database';
+import {
+  usePlanAssignmentsStore,
+  useTrainerClientsStore,
+  useWorkoutPlansStore,
+  type WorkoutPlanRecord,
+} from '@/stores';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 
-interface PlanListRow extends WorkoutPlan {
-  current_version?: { id: string; version_number: number } | null;
-  plan_assignments?: Array<{ id: string; status: string }>;
-}
+const EMPTY_IDS: string[] = [];
 
 export function TrainerPlansPage() {
   const { profile } = useAuth();
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const trainerId = profile?.id ?? null;
 
   const [showArchived, setShowArchived] = useState(false);
-  const [assignTargetPlan, setAssignTargetPlan] = useState<PlanListRow | null>(null);
+  const [assignTargetPlan, setAssignTargetPlan] = useState<WorkoutPlanRecord | null>(null);
   const [selectedClientId, setSelectedClientId] = useState('');
   const [startDate, setStartDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [assignNotes, setAssignNotes] = useState('');
 
-  const plansQuery = useQuery({
-    queryKey: ['trainer-plans', profile?.id, showArchived],
-    enabled: Boolean(profile?.id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('workout_plans')
-        .select(
-          '*, current_version:plan_versions!workout_plans_current_version_fkey(id, version_number), plan_assignments(id, status)'
-        )
-        .eq('trainer_id', profile!.id)
-        .eq('is_archived', showArchived)
-        .order('updated_at', { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as PlanListRow[];
-    },
-  });
+  const planIds = useWorkoutPlansStore((s) =>
+    trainerId ? (s.planIdsByTrainerId[trainerId] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const plansById = useWorkoutPlansStore((s) => s.plansById);
+  const plansLoading = useWorkoutPlansStore((s) => s.loading);
+  const plansSaving = useWorkoutPlansStore((s) => s.saving);
+  const plansError = useWorkoutPlansStore((s) => s.error);
+  const fetchPlansByTrainer = useWorkoutPlansStore((s) => s.fetchPlansByTrainer);
+  const setPlanArchived = useWorkoutPlansStore((s) => s.setPlanArchived);
+  const duplicatePlan = useWorkoutPlansStore((s) => s.duplicatePlan);
 
-  const clientsQuery = useQuery({
-    queryKey: ['trainer-active-clients-simple', profile?.id],
-    enabled: Boolean(profile?.id && assignTargetPlan),
-    queryFn: async () => {
-      const { data } = await supabase
-        .from('trainer_clients')
-        .select('client_id, client:profiles!trainer_clients_client_id_fkey(id, full_name, email)')
-        .eq('trainer_id', profile!.id)
-        .eq('status', 'active');
-      return (data ?? []) as unknown as Array<
-        Pick<TrainerClient, 'client_id'> & { client: { id: string; full_name: string; email: string } }
-      >;
-    },
-  });
+  const clientIds = useTrainerClientsStore((s) =>
+    trainerId ? (s.idsByTrainerId[trainerId] ?? EMPTY_IDS) : EMPTY_IDS
+  );
+  const clientsById = useTrainerClientsStore((s) => s.byId);
+  const fetchClientsByTrainer = useTrainerClientsStore((s) => s.fetchByTrainer);
 
-  const archiveMutation = useMutation({
-    mutationFn: async ({ id, archived }: { id: string; archived: boolean }) => {
-      const { error } = await supabase
-        .from('workout_plans')
-        .update({ is_archived: archived })
-        .eq('id', id);
-      if (error) throw error;
-    },
-    onSuccess: (_, vars) => {
-      queryClient.invalidateQueries({ queryKey: ['trainer-plans'] });
-      toast.success(vars.archived ? 'Plan archived' : 'Plan restored');
-    },
-  });
+  const assignSaving = usePlanAssignmentsStore((s) => s.saving);
+  const assignWorkoutPlan = usePlanAssignmentsStore((s) => s.assignWorkoutPlan);
 
-  const duplicateMutation = useMutation({
-    mutationFn: async (sourcePlan: PlanListRow) => {
-      // 1. Create duplicated plan shell
-      const { data: newPlan, error: planErr } = await supabase
-        .from('workout_plans')
-        .insert({
-          trainer_id: profile!.id,
-          name: `${sourcePlan.name} (Copy)`,
-          description: sourcePlan.description,
-          duration_weeks: sourcePlan.duration_weeks,
-          schedule_mode: sourcePlan.schedule_mode,
-          is_template: sourcePlan.is_template,
-        })
-        .select()
-        .single();
-      if (planErr || !newPlan) throw planErr ?? new Error('Failed to duplicate plan');
+  useEffect(() => {
+    if (!trainerId) return;
+    fetchPlansByTrainer(trainerId).catch(() => {});
+  }, [trainerId, fetchPlansByTrainer]);
 
-      // 2. Create v1
-      const { data: newVer, error: verErr } = await supabase
-        .from('plan_versions')
-        .insert({
-          plan_id: newPlan.id,
-          version_number: 1,
-          change_notes: `Duplicated from ${sourcePlan.name}`,
-          created_by: profile!.id,
-        })
-        .select()
-        .single();
-      if (verErr || !newVer) throw verErr ?? new Error('Failed to create version');
+  useEffect(() => {
+    if (trainerId && assignTargetPlan) {
+      fetchClientsByTrainer(trainerId).catch(() => {});
+    }
+  }, [trainerId, assignTargetPlan, fetchClientsByTrainer]);
 
-      // 3. Copy days and exercises from source current version
-      if (sourcePlan.current_version_id) {
-        const { data: srcDays } = await supabase
-          .from('plan_days')
-          .select('*, plan_exercises(*)')
-          .eq('plan_version_id', sourcePlan.current_version_id)
-          .order('week_number')
-          .order('day_order');
+  const visiblePlans = useMemo(
+    () =>
+      planIds
+        .map((id) => plansById[id])
+        .filter((p) => Boolean(p) && p.is_archived === showArchived),
+    [planIds, plansById, showArchived]
+  );
 
-        for (const d of (srcDays ?? []) as PlanDay[]) {
-          const { data: createdDay } = await supabase
-            .from('plan_days')
-            .insert({
-              plan_version_id: newVer.id,
-              week_number: d.week_number,
-              day_of_week: d.day_of_week,
-              day_order: d.day_order,
-              name: d.name,
-              notes: d.notes,
-              is_rest_day: d.is_rest_day,
-            })
-            .select()
-            .single();
+  const activeClients = useMemo(
+    () =>
+      clientIds
+        .map((id) => clientsById[id])
+        .filter((r) => Boolean(r) && r.status === 'active' && Boolean(r.client)),
+    [clientIds, clientsById]
+  );
 
-          if (createdDay && d.plan_exercises && d.plan_exercises.length > 0) {
-            await supabase.from('plan_exercises').insert(
-              d.plan_exercises.map((pe) => ({
-                plan_day_id: createdDay.id,
-                exercise_id: pe.exercise_id,
-                sort_order: pe.sort_order,
-                superset_group: pe.superset_group,
-                warmup_sets: pe.warmup_sets,
-                working_sets: pe.working_sets,
-                rep_min: pe.rep_min,
-                rep_max: pe.rep_max,
-                target_weight_kg: pe.target_weight_kg,
-                target_duration_sec: pe.target_duration_sec,
-                target_distance_m: pe.target_distance_m,
-                rest_seconds: pe.rest_seconds,
-                tempo: pe.tempo,
-                target_rpe: pe.target_rpe,
-                notes: pe.notes,
-              }))
-            );
-          }
-        }
-      }
+  const handleArchiveToggle = async (id: string, archived: boolean) => {
+    try {
+      await setPlanArchived(id, archived);
+      toast.success(archived ? 'Plan archived' : 'Plan restored');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to update plan');
+    }
+  };
 
-      await supabase
-        .from('workout_plans')
-        .update({ current_version_id: newVer.id })
-        .eq('id', newPlan.id);
-
-      return newPlan.id as string;
-    },
-    onSuccess: (newId) => {
-      queryClient.invalidateQueries({ queryKey: ['trainer-plans'] });
+  const handleDuplicate = async (sourcePlan: WorkoutPlanRecord) => {
+    if (!trainerId) return;
+    try {
+      const newId = await duplicatePlan(sourcePlan, trainerId);
       toast.success('Plan duplicated');
       navigate(`/trainer/plans/${newId}`);
-    },
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Failed to duplicate plan'),
-  });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to duplicate plan');
+    }
+  };
 
-  const assignMutation = useMutation({
-    mutationFn: async () => {
-      if (!assignTargetPlan || !selectedClientId) return;
-      const { error } = await supabase.rpc('assign_workout_plan', {
-        p_plan_id: assignTargetPlan.id,
-        p_client_id: selectedClientId,
-        p_start_date: startDate,
-        p_notes: assignNotes.trim(),
+  const handleAssign = async () => {
+    if (!assignTargetPlan || !selectedClientId || !trainerId) return;
+    try {
+      await assignWorkoutPlan({
+        plan_id: assignTargetPlan.id,
+        client_id: selectedClientId,
+        trainer_id: trainerId,
+        start_date: startDate,
+        notes: assignNotes,
       });
-      if (error) throw error;
-      supabase.functions.invoke('send-transactional-email').catch(() => {});
-    },
-    onSuccess: () => {
       setAssignTargetPlan(null);
       setSelectedClientId('');
       setAssignNotes('');
-      queryClient.invalidateQueries({ queryKey: ['trainer-plans'] });
       toast.success('Plan assigned to client');
-    },
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Assignment failed'),
-  });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Assignment failed');
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -226,15 +151,18 @@ export function TrainerPlansPage() {
         }
       />
 
-      {plansQuery.isLoading ? (
+      {plansLoading && planIds.length === 0 ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((n) => (
             <Skeleton key={n} className="h-44" />
           ))}
         </div>
-      ) : plansQuery.isError ? (
-        <ErrorState message={plansQuery.error.message} onRetry={() => plansQuery.refetch()} />
-      ) : (plansQuery.data ?? []).length === 0 ? (
+      ) : plansError && planIds.length === 0 ? (
+        <ErrorState
+          message={plansError}
+          onRetry={() => trainerId && fetchPlansByTrainer(trainerId)}
+        />
+      ) : visiblePlans.length === 0 ? (
         <EmptyState
           icon={<ClipboardList className="h-6 w-6" />}
           title={showArchived ? 'No archived plans' : 'No workout plans yet'}
@@ -255,7 +183,7 @@ export function TrainerPlansPage() {
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {(plansQuery.data ?? []).map((plan) => {
+          {visiblePlans.map((plan) => {
             const activeAssignedCount = (plan.plan_assignments ?? []).filter(
               (a) => a.status === 'active'
             ).length;
@@ -306,8 +234,8 @@ export function TrainerPlansPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => duplicateMutation.mutate(plan)}
-                      disabled={duplicateMutation.isPending}
+                      onClick={() => handleDuplicate(plan)}
+                      disabled={plansSaving}
                       aria-label={`Duplicate ${plan.name}`}
                     >
                       <Copy className="h-3.5 w-3.5" />
@@ -315,9 +243,7 @@ export function TrainerPlansPage() {
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() =>
-                        archiveMutation.mutate({ id: plan.id, archived: !plan.is_archived })
-                      }
+                      onClick={() => handleArchiveToggle(plan.id, !plan.is_archived)}
                       aria-label={plan.is_archived ? 'Restore plan' : 'Archive plan'}
                     >
                       {plan.is_archived ? (
@@ -349,7 +275,7 @@ export function TrainerPlansPage() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              assignMutation.mutate();
+              handleAssign();
             }}
             className="space-y-4"
           >
@@ -362,9 +288,9 @@ export function TrainerPlansPage() {
                 onChange={(e) => setSelectedClientId(e.target.value)}
               >
                 <option value="">Choose client...</option>
-                {(clientsQuery.data ?? []).map((row) => (
+                {activeClients.map((row) => (
                   <option key={row.client_id} value={row.client_id}>
-                    {row.client.full_name} ({row.client.email})
+                    {row.client!.full_name} ({row.client!.email})
                   </option>
                 ))}
               </NativeSelect>
@@ -392,8 +318,8 @@ export function TrainerPlansPage() {
               <Button type="button" variant="outline" onClick={() => setAssignTargetPlan(null)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={!selectedClientId || assignMutation.isPending}>
-                {assignMutation.isPending ? 'Assigning...' : 'Assign Plan'}
+              <Button type="submit" disabled={!selectedClientId || assignSaving}>
+                {assignSaving ? 'Assigning...' : 'Assign Plan'}
               </Button>
             </DialogFooter>
           </form>
