@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -119,5 +120,29 @@ describe('Preline UI kit primitives', () => {
 
     await user.click(screen.getByRole('button'));
     expect(document.documentElement.classList.contains('dark')).toBe(true);
+  });
+
+  it('preserves top padding on standalone CardContent and only removes top padding after CardHeader', () => {
+    const { container } = render(
+      <>
+        <Card>
+          <CardContent className="p-4">Standalone body</CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>With Header</CardTitle>
+          </CardHeader>
+          <CardContent>Body below header</CardContent>
+        </Card>
+      </>
+    );
+
+    const contents = container.querySelectorAll('[data-slot="card-content"]');
+    expect(contents).toHaveLength(2);
+    expect(contents[0].className).toContain('p-4');
+    expect(contents[0].className).toContain('not-first:pt-0');
+    expect(contents[0].className).not.toContain('md:pt-0');
+    expect(contents[1].className).toContain('p-5');
+    expect(contents[1].className).toContain('not-first:pt-0');
   });
 });
