@@ -47,8 +47,13 @@ const EMPTY_IDS: string[] = [];
 
 export function TrainerClientDetailPage() {
   const { clientId } = useParams<{ clientId: string }>();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialSessionId = searchParams.get('session');
+  const rawTab = searchParams.get('tab');
+  const activeTab =
+    rawTab === 'plans' || rawTab === 'appointments' || rawTab === 'notes' || rawTab === 'workouts'
+      ? rawTab
+      : 'workouts';
   const { profile } = useAuth();
   const trainerId = profile?.id ?? null;
 
@@ -364,7 +369,14 @@ export function TrainerClientDetailPage() {
         </CardContent>
       </Card>
 
-      <Tabs defaultValue={initialSessionId ? 'workouts' : 'workouts'}>
+      <Tabs
+        value={activeTab}
+        onValueChange={(nextTab) => {
+          const next = new URLSearchParams(searchParams);
+          next.set('tab', nextTab);
+          setSearchParams(next, { replace: true });
+        }}
+      >
         <TabsList className="flex-wrap h-auto">
           <TabsTrigger value="workouts">Workouts ({sessions.length})</TabsTrigger>
           <TabsTrigger value="plans">Assigned Plans ({assignments.length})</TabsTrigger>

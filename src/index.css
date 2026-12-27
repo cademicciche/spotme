@@ -65,3 +65,58 @@
 .safe-top {
   padding-top: env(safe-area-inset-top);
 }
+
+@keyframes spotme-barbell-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-56px);
+  }
+  20% {
+    opacity: 1;
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(3px);
+  }
+  82% {
+    transform: translateY(-1.5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.spotme-barbell-drop {
+  animation: spotme-barbell-drop 520ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+}
+
+@keyframes spotme-smile-draw {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.spotme-smile-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: spotme-smile-draw 720ms cubic-bezier(0.22, 1, 0.36, 1) 540ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spotme-barbell-drop,
+  .spotme-smile-draw {
+    animation: none;
+    transform: none;
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
