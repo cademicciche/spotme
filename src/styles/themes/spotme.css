@@ -3,32 +3,41 @@
 /* -------------------------------------- */
 
 @theme theme-spotme inline {
-  /* Official SpotMe Brand Orange ramp anchored on #E7480E */
-  --color-spotme-50: #FFF5F0;
-  --color-spotme-100: #FFF0E8;
-  --color-spotme-200: #FFD9C6;
-  --color-spotme-300: #FFB391;
-  --color-spotme-400: #F0541B;
-  --color-spotme-500: #E7480E;
-  --color-spotme-600: #CF3E0A;
-  --color-spotme-700: #B03206;
-  --color-spotme-800: #8C2705;
-  --color-spotme-900: #6E1F05;
-  --color-spotme-950: #3E1002;
+  /* Official SpotMe Brand Orange & Warm Terracotta ramp */
+  --color-spotme-50: #FFF7F2;
+  --color-spotme-100: #FDEEE4;
+  --color-spotme-200: #FAD7C1;
+  --color-spotme-300: #F3B28C;
+  --color-spotme-400: #E4682E;
+  --color-spotme-500: #C8501A;
+  --color-spotme-600: #B04212;
+  --color-spotme-700: #8E340E;
+  --color-spotme-800: #722A0D;
+  --color-spotme-900: #5B220B;
+  --color-spotme-950: #351104;
 
-  /* Official SpotMe Navy/Slate neutral ramp anchored on #0F172B & #1B2533 */
-  --color-spotme-navy-50: #F7F8FA;
-  --color-spotme-navy-100: #EFF2F6;
-  --color-spotme-navy-200: #E2E7EF;
-  --color-spotme-navy-300: #D4DCE8;
-  --color-spotme-navy-400: #9AA7B8;
-  --color-spotme-navy-500: #6B778C;
-  --color-spotme-navy-600: #5A6577;
-  --color-spotme-navy-700: #2B394F;
-  --color-spotme-navy-750: #243044;
-  --color-spotme-navy-800: #1B2533;
-  --color-spotme-navy-900: #0F172B;
-  --color-spotme-navy-950: #090F1D;
+  /* Warm Amber Gold secondary accent for charts & badges */
+  --color-spotme-amber-50: #FDF9EC;
+  --color-spotme-amber-100: #FAF0D1;
+  --color-spotme-amber-200: #F3DE9D;
+  --color-spotme-amber-300: #EBC86A;
+  --color-spotme-amber-400: #DFB548;
+  --color-spotme-amber-500: #C9962B;
+  --color-spotme-amber-600: #A5741E;
+
+  /* Warm Stone / Editorial Linen neutral ramp (light) & Charcoal (dark) */
+  --color-spotme-navy-50: #F5F4F0;
+  --color-spotme-navy-100: #ECEAE3;
+  --color-spotme-navy-200: #E5E3DB;
+  --color-spotme-navy-300: #D7D4C9;
+  --color-spotme-navy-400: #A5A196;
+  --color-spotme-navy-500: #78746A;
+  --color-spotme-navy-600: #5E5B52;
+  --color-spotme-navy-700: #35332E;
+  --color-spotme-navy-750: #2A2924;
+  --color-spotme-navy-800: #1F1E1B;
+  --color-spotme-navy-900: #171614;
+  --color-spotme-navy-950: #0F0E0C;
 
   /* Convenience brand & semantic utility aliases */
   --color-brand-50: var(--color-spotme-50);
@@ -60,7 +69,7 @@
   --background-1: var(--color-spotme-navy-50);
   --background-2: var(--color-spotme-navy-100);
   --background-plain: var(--color-white);
-  --foreground: var(--color-spotme-navy-900);
+  --foreground: var(--color-spotme-navy-800);
   --foreground-inverse: var(--color-white);
 
   --inverse: var(--color-spotme-navy-900);
@@ -82,7 +91,7 @@
   --border-line-8: var(--color-spotme-navy-800);
 
   /* ============================================ */
-  /* PRIMARY RAMP (SpotMe Brand Orange)           */
+  /* PRIMARY RAMP (SpotMe Warm Burnt Orange)      */
   /* ============================================ */
 
   --primary-50: var(--color-spotme-50);
@@ -108,12 +117,12 @@
   --primary-soft: var(--color-spotme-100);
 
   /* ============================================ */
-  /* SECONDARY (SpotMe Navy)                      */
+  /* SECONDARY (Warm Stone)                       */
   /* ============================================ */
 
   --secondary: var(--color-spotme-navy-100);
   --secondary-line: transparent;
-  --secondary-foreground: var(--color-spotme-navy-900);
+  --secondary-foreground: var(--color-spotme-navy-800);
   --secondary-hover: var(--color-spotme-navy-200);
   --secondary-focus: var(--color-spotme-navy-200);
   --secondary-active: var(--color-spotme-navy-200);
@@ -124,7 +133,7 @@
 
   --layer: var(--color-white);
   --layer-line: var(--color-spotme-navy-200);
-  --layer-foreground: var(--color-spotme-navy-900);
+  --layer-foreground: var(--color-spotme-navy-800);
   --layer-hover: var(--color-spotme-navy-50);
   --layer-focus: var(--color-spotme-navy-50);
   --layer-active: var(--color-spotme-navy-100);
@@ -140,7 +149,7 @@
   --surface-4: var(--color-spotme-navy-500);
   --surface-5: var(--color-spotme-navy-600);
   --surface-line: transparent;
-  --surface-foreground: var(--color-spotme-navy-900);
+  --surface-foreground: var(--color-spotme-navy-800);
   --surface-hover: var(--color-spotme-navy-200);
   --surface-focus: var(--color-spotme-navy-200);
   --surface-active: var(--color-spotme-navy-200);
@@ -150,9 +159,9 @@
   /* ============================================ */
 
   --muted: var(--color-spotme-navy-100);
-  --muted-foreground: var(--color-spotme-navy-600);
-  --muted-foreground-1: var(--color-spotme-navy-600);
-  --muted-foreground-2: var(--color-spotme-navy-700);
+  --muted-foreground: var(--color-spotme-navy-500);
+  --muted-foreground-1: var(--color-spotme-navy-500);
+  --muted-foreground-2: var(--color-spotme-navy-600);
   --muted-hover: var(--color-spotme-navy-100);
   --muted-focus: var(--color-spotme-navy-100);
   --muted-active: var(--color-spotme-navy-200);
@@ -167,67 +176,67 @@
   --destructive-focus: var(--color-red-700);
 
   /* ============================================ */
-  /* NAVBARS                                      */
+  /* NAVBARS (Warm Stone Outer Frame)             */
   /* ============================================ */
 
-  --navbar: var(--color-white);
+  --navbar: var(--color-spotme-navy-50);
   --navbar-line: var(--color-spotme-navy-200);
   --navbar-divider: var(--color-spotme-navy-200);
   --navbar-nav-foreground: var(--color-spotme-navy-600);
-  --navbar-nav-hover: var(--color-spotme-navy-100);
-  --navbar-nav-focus: var(--color-spotme-navy-100);
-  --navbar-nav-active: var(--color-spotme-100);
+  --navbar-nav-hover: var(--color-spotme-navy-200);
+  --navbar-nav-focus: var(--color-spotme-navy-200);
+  --navbar-nav-active: var(--color-spotme-navy-200);
   --navbar-nav-list-divider: var(--color-spotme-navy-200);
   --navbar-inverse: var(--color-spotme-navy-900);
 
   --navbar-1: var(--color-spotme-navy-50);
   --navbar-1-line: var(--color-spotme-navy-200);
   --navbar-1-divider: var(--color-spotme-navy-200);
-  --navbar-1-nav-foreground: var(--color-spotme-navy-700);
+  --navbar-1-nav-foreground: var(--color-spotme-navy-600);
   --navbar-1-nav-hover: var(--color-spotme-navy-100);
   --navbar-1-nav-focus: var(--color-spotme-navy-100);
-  --navbar-1-nav-active: var(--color-spotme-100);
+  --navbar-1-nav-active: var(--color-spotme-navy-200);
   --navbar-1-nav-list-divider: var(--color-spotme-navy-200);
 
   --navbar-2: var(--color-spotme-navy-100);
   --navbar-2-line: transparent;
   --navbar-2-divider: var(--color-spotme-navy-200);
-  --navbar-2-nav-foreground: var(--color-spotme-navy-700);
+  --navbar-2-nav-foreground: var(--color-spotme-navy-600);
   --navbar-2-nav-hover: var(--color-spotme-navy-200);
   --navbar-2-nav-focus: var(--color-spotme-navy-200);
-  --navbar-2-nav-active: var(--color-spotme-100);
+  --navbar-2-nav-active: var(--color-spotme-navy-200);
   --navbar-2-nav-list-divider: var(--color-spotme-navy-200);
 
   /* ============================================ */
-  /* SIDEBARS                                     */
+  /* SIDEBARS (Warm Stone Outer Frame)            */
   /* ============================================ */
 
-  --sidebar: var(--color-white);
+  --sidebar: var(--color-spotme-navy-50);
   --sidebar-line: var(--color-spotme-navy-200);
   --sidebar-divider: var(--color-spotme-navy-200);
   --sidebar-nav-foreground: var(--color-spotme-navy-600);
   --sidebar-nav-hover: var(--color-spotme-navy-100);
   --sidebar-nav-focus: var(--color-spotme-navy-100);
-  --sidebar-nav-active: var(--color-spotme-100);
+  --sidebar-nav-active: #E4E2DA;
   --sidebar-nav-list-divider: var(--color-spotme-navy-200);
   --sidebar-inverse: var(--color-spotme-navy-900);
 
   --sidebar-1: var(--color-spotme-navy-50);
   --sidebar-1-line: var(--color-spotme-navy-200);
   --sidebar-1-divider: var(--color-spotme-navy-200);
-  --sidebar-1-nav-foreground: var(--color-spotme-navy-700);
+  --sidebar-1-nav-foreground: var(--color-spotme-navy-600);
   --sidebar-1-nav-hover: var(--color-spotme-navy-100);
   --sidebar-1-nav-focus: var(--color-spotme-navy-100);
-  --sidebar-1-nav-active: var(--color-spotme-100);
+  --sidebar-1-nav-active: #E4E2DA;
   --sidebar-1-nav-list-divider: var(--color-spotme-navy-200);
 
   --sidebar-2: var(--color-spotme-navy-100);
   --sidebar-2-line: transparent;
   --sidebar-2-divider: var(--color-spotme-navy-200);
-  --sidebar-2-nav-foreground: var(--color-spotme-navy-700);
+  --sidebar-2-nav-foreground: var(--color-spotme-navy-600);
   --sidebar-2-nav-hover: var(--color-spotme-navy-200);
   --sidebar-2-nav-focus: var(--color-spotme-navy-200);
-  --sidebar-2-nav-active: var(--color-spotme-100);
+  --sidebar-2-nav-active: #E4E2DA;
   --sidebar-2-nav-list-divider: var(--color-spotme-navy-200);
 
   /* ============================================ */
@@ -251,19 +260,19 @@
   --dropdown-divider: var(--color-spotme-navy-200);
   --dropdown-header: var(--color-spotme-navy-200);
   --dropdown-footer: var(--color-spotme-navy-200);
-  --dropdown-item-foreground: var(--color-spotme-navy-900);
-  --dropdown-item-hover: var(--color-spotme-navy-100);
-  --dropdown-item-focus: var(--color-spotme-navy-100);
-  --dropdown-item-active: var(--color-spotme-100);
+  --dropdown-item-foreground: var(--color-spotme-navy-800);
+  --dropdown-item-hover: var(--color-spotme-navy-50);
+  --dropdown-item-focus: var(--color-spotme-navy-50);
+  --dropdown-item-active: var(--color-spotme-navy-100);
   --dropdown-inverse: var(--color-spotme-navy-900);
 
   --select: var(--color-white);
   --select-1: var(--color-white);
   --select-line: var(--color-spotme-navy-300);
-  --select-item-foreground: var(--color-spotme-navy-900);
+  --select-item-foreground: var(--color-spotme-navy-800);
   --select-item-hover: var(--color-spotme-navy-100);
   --select-item-focus: var(--color-spotme-navy-100);
-  --select-item-active: var(--color-spotme-100);
+  --select-item-active: var(--color-spotme-navy-100);
   --select-inverse: var(--color-spotme-navy-900);
 
   /* ============================================ */
@@ -305,29 +314,30 @@
   --scrollbar-thumb-inverse: var(--color-white);
 
   /* ============================================ */
-  /* CHARTS                                       */
+  /* CHARTS (Warm Terracotta & Golden Amber)      */
   /* ============================================ */
 
   --chart-colors-background: var(--color-white);
   --chart-colors-background-inverse: var(--color-spotme-navy-800);
-  --chart-colors-foreground: var(--color-spotme-navy-900);
+  --chart-colors-foreground: var(--color-spotme-navy-800);
   --chart-colors-foreground-inverse: var(--color-white);
-  --chart-primary: var(--color-spotme-500);
-  --chart-colors-primary: var(--color-spotme-500);
-  --chart-colors-primary-inverse: var(--color-spotme-400);
+  --chart-primary: #B56231;
+  --chart-secondary: #DFB548;
+  --chart-colors-primary: #B56231;
+  --chart-colors-primary-inverse: #E4682E;
   --chart-1: var(--color-spotme-100);
   --chart-2: var(--color-spotme-200);
   --chart-3: var(--color-spotme-400);
   --chart-4: var(--color-spotme-700);
-  --chart-5: var(--color-spotme-navy-900);
-  --chart-6: var(--color-spotme-navy-400);
+  --chart-5: var(--color-spotme-navy-800);
+  --chart-6: var(--color-spotme-amber-400);
   --chart-7: var(--color-spotme-500);
   --chart-8: var(--color-spotme-navy-100);
   --chart-9: var(--color-spotme-navy-200);
   --chart-10: var(--color-spotme-navy-300);
   --chart-colors-labels: var(--color-spotme-navy-500);
   --chart-colors-labels-inverse: var(--color-spotme-navy-400);
-  --chart-colors-grid-border: var(--color-spotme-navy-200);
+  --chart-colors-grid-border: #EBE9E2;
   --chart-colors-grid-border-inverse: var(--color-spotme-navy-700);
 }
 
@@ -336,27 +346,27 @@
   color-scheme: dark;
 
   /* ============================================ */
-  /* GLOBAL SURFACES + TEXT (SpotMe Dark Navy)    */
+  /* GLOBAL SURFACES + TEXT (Warm Charcoal Dark)  */
   /* ============================================ */
 
   --background: var(--color-spotme-navy-900);
   --background-1: var(--color-spotme-navy-900);
   --background-2: var(--color-spotme-navy-800);
   --background-plain: var(--color-spotme-navy-800);
-  --foreground: #F8FAFC;
-  --foreground-inverse: var(--color-white);
+  --foreground: #F5F4F0;
+  --foreground-inverse: var(--color-spotme-navy-900);
 
-  --inverse: var(--color-spotme-navy-950);
+  --inverse: #F5F4F0;
 
   /* ============================================ */
   /* BORDERS                                      */
   /* ============================================ */
 
-  --border: var(--color-spotme-navy-700);
-  --input-line: #364760;
-  --border-line-1: var(--color-spotme-navy-800);
-  --border-line-2: var(--color-spotme-navy-700);
-  --border-line-3: #364760;
+  --border: #2E2C27;
+  --input-line: #3C3A33;
+  --border-line-1: #252420;
+  --border-line-2: #2E2C27;
+  --border-line-3: #3C3A33;
   --border-line-4: var(--color-spotme-navy-500);
   --border-line-5: var(--color-spotme-navy-400);
   --border-line-6: var(--color-spotme-navy-300);
@@ -364,7 +374,7 @@
   --border-line-8: var(--color-spotme-navy-100);
 
   /* ============================================ */
-  /* PRIMARY STATES (SpotMe Orange on Navy)       */
+  /* PRIMARY STATES                               */
   /* ============================================ */
 
   --primary: var(--color-spotme-400);
@@ -374,7 +384,7 @@
   --primary-focus: var(--color-spotme-500);
   --primary-active: var(--color-spotme-600);
   --primary-checked: var(--color-spotme-400);
-  --primary-soft: rgba(231, 72, 14, 0.16);
+  --primary-soft: rgba(228, 104, 46, 0.16);
 
   /* ============================================ */
   /* SECONDARY                                    */
@@ -382,7 +392,7 @@
 
   --secondary: var(--color-spotme-navy-750);
   --secondary-line: transparent;
-  --secondary-foreground: #E2E8F0;
+  --secondary-foreground: #ECEAE3;
   --secondary-hover: var(--color-spotme-navy-700);
   --secondary-focus: var(--color-spotme-navy-700);
   --secondary-active: var(--color-spotme-navy-700);
@@ -392,8 +402,8 @@
   /* ============================================ */
 
   --layer: var(--color-spotme-navy-800);
-  --layer-line: var(--color-spotme-navy-700);
-  --layer-foreground: #F8FAFC;
+  --layer-line: #2E2C27;
+  --layer-foreground: #F5F4F0;
   --layer-hover: var(--color-spotme-navy-750);
   --layer-focus: var(--color-spotme-navy-750);
   --layer-active: var(--color-spotme-navy-700);
@@ -404,12 +414,12 @@
 
   --surface: var(--color-spotme-navy-750);
   --surface-1: var(--color-spotme-navy-700);
-  --surface-2: #364760;
+  --surface-2: #3C3A33;
   --surface-3: var(--color-spotme-navy-600);
   --surface-4: var(--color-spotme-navy-500);
   --surface-5: var(--color-spotme-navy-400);
   --surface-line: transparent;
-  --surface-foreground: #E2E8F0;
+  --surface-foreground: #ECEAE3;
   --surface-hover: var(--color-spotme-navy-700);
   --surface-focus: var(--color-spotme-navy-700);
   --surface-active: var(--color-spotme-navy-700);
@@ -421,7 +431,7 @@
   --muted: var(--color-spotme-navy-750);
   --muted-foreground: var(--color-spotme-navy-400);
   --muted-foreground-1: var(--color-spotme-navy-400);
-  --muted-foreground-2: #CBD5E1;
+  --muted-foreground-2: #D7D4C9;
   --muted-hover: var(--color-spotme-navy-750);
   --muted-focus: var(--color-spotme-navy-750);
   --muted-active: var(--color-spotme-navy-700);
@@ -439,64 +449,64 @@
   /* NAVBARS                                      */
   /* ============================================ */
 
-  --navbar: var(--color-spotme-navy-800);
-  --navbar-line: var(--color-spotme-navy-700);
-  --navbar-divider: var(--color-spotme-navy-700);
+  --navbar: var(--color-spotme-navy-900);
+  --navbar-line: #2E2C27;
+  --navbar-divider: #2E2C27;
   --navbar-nav-foreground: var(--color-spotme-navy-400);
   --navbar-nav-hover: var(--color-spotme-navy-750);
   --navbar-nav-focus: var(--color-spotme-navy-750);
-  --navbar-nav-active: rgba(231, 72, 14, 0.16);
-  --navbar-nav-list-divider: var(--color-spotme-navy-700);
+  --navbar-nav-active: var(--color-spotme-navy-750);
+  --navbar-nav-list-divider: #2E2C27;
   --navbar-inverse: var(--color-spotme-navy-950);
 
   --navbar-1: var(--color-spotme-navy-900);
-  --navbar-1-line: var(--color-spotme-navy-700);
-  --navbar-1-divider: var(--color-spotme-navy-700);
-  --navbar-1-nav-foreground: #E2E8F0;
+  --navbar-1-line: #2E2C27;
+  --navbar-1-divider: #2E2C27;
+  --navbar-1-nav-foreground: #ECEAE3;
   --navbar-1-nav-hover: var(--color-spotme-navy-750);
   --navbar-1-nav-focus: var(--color-spotme-navy-750);
-  --navbar-1-nav-active: rgba(231, 72, 14, 0.16);
-  --navbar-1-nav-list-divider: var(--color-spotme-navy-700);
+  --navbar-1-nav-active: var(--color-spotme-navy-750);
+  --navbar-1-nav-list-divider: #2E2C27;
 
   --navbar-2: var(--color-spotme-navy-900);
   --navbar-2-line: transparent;
-  --navbar-2-divider: var(--color-spotme-navy-700);
-  --navbar-2-nav-foreground: #E2E8F0;
+  --navbar-2-divider: #2E2C27;
+  --navbar-2-nav-foreground: #ECEAE3;
   --navbar-2-nav-hover: var(--color-spotme-navy-800);
   --navbar-2-nav-focus: var(--color-spotme-navy-800);
-  --navbar-2-nav-active: rgba(231, 72, 14, 0.16);
+  --navbar-2-nav-active: var(--color-spotme-navy-750);
   --navbar-2-nav-list-divider: var(--color-spotme-navy-800);
 
   /* ============================================ */
   /* SIDEBARS                                     */
   /* ============================================ */
 
-  --sidebar: var(--color-spotme-navy-800);
-  --sidebar-line: var(--color-spotme-navy-700);
-  --sidebar-divider: var(--color-spotme-navy-700);
+  --sidebar: var(--color-spotme-navy-900);
+  --sidebar-line: #2E2C27;
+  --sidebar-divider: #2E2C27;
   --sidebar-nav-foreground: var(--color-spotme-navy-400);
   --sidebar-nav-hover: var(--color-spotme-navy-750);
   --sidebar-nav-focus: var(--color-spotme-navy-750);
-  --sidebar-nav-active: rgba(231, 72, 14, 0.16);
-  --sidebar-nav-list-divider: var(--color-spotme-navy-700);
+  --sidebar-nav-active: #2B2924;
+  --sidebar-nav-list-divider: #2E2C27;
   --sidebar-inverse: var(--color-spotme-navy-950);
 
   --sidebar-1: var(--color-spotme-navy-900);
-  --sidebar-1-line: var(--color-spotme-navy-700);
-  --sidebar-1-divider: var(--color-spotme-navy-700);
-  --sidebar-1-nav-foreground: #E2E8F0;
+  --sidebar-1-line: #2E2C27;
+  --sidebar-1-divider: #2E2C27;
+  --sidebar-1-nav-foreground: #ECEAE3;
   --sidebar-1-nav-hover: var(--color-spotme-navy-750);
   --sidebar-1-nav-focus: var(--color-spotme-navy-750);
-  --sidebar-1-nav-active: rgba(231, 72, 14, 0.16);
-  --sidebar-1-nav-list-divider: var(--color-spotme-navy-700);
+  --sidebar-1-nav-active: #2B2924;
+  --sidebar-1-nav-list-divider: #2E2C27;
 
   --sidebar-2: var(--color-spotme-navy-900);
   --sidebar-2-line: transparent;
   --sidebar-2-divider: var(--color-spotme-navy-800);
-  --sidebar-2-nav-foreground: #E2E8F0;
+  --sidebar-2-nav-foreground: #ECEAE3;
   --sidebar-2-nav-hover: var(--color-spotme-navy-800);
   --sidebar-2-nav-focus: var(--color-spotme-navy-800);
-  --sidebar-2-nav-active: rgba(231, 72, 14, 0.16);
+  --sidebar-2-nav-active: #2B2924;
   --sidebar-2-nav-list-divider: var(--color-spotme-navy-800);
 
   /* ============================================ */
@@ -504,54 +514,54 @@
   /* ============================================ */
 
   --card: var(--color-spotme-navy-800);
-  --card-line: var(--color-spotme-navy-700);
-  --card-divider: var(--color-spotme-navy-700);
-  --card-header: var(--color-spotme-navy-700);
-  --card-footer: var(--color-spotme-navy-700);
+  --card-line: #2E2C27;
+  --card-divider: #2E2C27;
+  --card-header: #2E2C27;
+  --card-footer: #2E2C27;
   --card-inverse: var(--color-spotme-navy-950);
 
   /* ============================================ */
   /* DROPDOWNS & SELECTS                          */
   /* ============================================ */
 
-  --dropdown: var(--color-spotme-navy-800);
+  --dropdown: #24221E;
   --dropdown-1: var(--color-spotme-navy-900);
-  --dropdown-line: var(--color-spotme-navy-700);
-  --dropdown-divider: var(--color-spotme-navy-700);
-  --dropdown-header: var(--color-spotme-navy-700);
-  --dropdown-footer: var(--color-spotme-navy-700);
-  --dropdown-item-foreground: #F8FAFC;
-  --dropdown-item-hover: var(--color-spotme-navy-750);
-  --dropdown-item-focus: var(--color-spotme-navy-750);
-  --dropdown-item-active: rgba(231, 72, 14, 0.16);
+  --dropdown-line: #35332D;
+  --dropdown-divider: #35332D;
+  --dropdown-header: #35332D;
+  --dropdown-footer: #35332D;
+  --dropdown-item-foreground: #F5F4F0;
+  --dropdown-item-hover: #2E2C27;
+  --dropdown-item-focus: #2E2C27;
+  --dropdown-item-active: #35332D;
   --dropdown-inverse: var(--color-spotme-navy-950);
 
   --select: var(--color-spotme-navy-800);
   --select-1: var(--color-spotme-navy-900);
-  --select-line: #364760;
-  --select-item-foreground: #F8FAFC;
+  --select-line: #3C3A33;
+  --select-item-foreground: #F5F4F0;
   --select-item-hover: var(--color-spotme-navy-750);
   --select-item-focus: var(--color-spotme-navy-750);
-  --select-item-active: rgba(231, 72, 14, 0.16);
+  --select-item-active: rgba(228, 104, 46, 0.16);
   --select-inverse: var(--color-spotme-navy-950);
 
   /* ============================================ */
   /* OVERLAYS / MODALS                            */
   /* ============================================ */
 
-  --overlay: var(--color-spotme-navy-800);
-  --overlay-line: var(--color-spotme-navy-700);
-  --overlay-divider: var(--color-spotme-navy-700);
-  --overlay-header: var(--color-spotme-navy-700);
-  --overlay-footer: var(--color-spotme-navy-700);
+  --overlay: #24221E;
+  --overlay-line: #35332D;
+  --overlay-divider: #35332D;
+  --overlay-header: #35332D;
+  --overlay-footer: #35332D;
   --overlay-inverse: var(--color-spotme-navy-950);
 
   /* ============================================ */
   /* POPOVERS & TOOLTIPS                          */
   /* ============================================ */
 
-  --popover: var(--color-spotme-navy-800);
-  --popover-line: var(--color-spotme-navy-700);
+  --popover: #24221E;
+  --popover-line: #35332D;
 
   --tooltip: var(--color-white);
   --tooltip-line: transparent;
@@ -561,11 +571,11 @@
   /* TABLES, SWITCHES, FOOTERS, SCROLLBARS        */
   /* ============================================ */
 
-  --table-line: var(--color-spotme-navy-700);
+  --table-line: #2E2C27;
   --switch: var(--color-white);
 
   --footer: var(--color-spotme-navy-800);
-  --footer-line: var(--color-spotme-navy-700);
+  --footer-line: #2E2C27;
   --footer-inverse: var(--color-spotme-navy-950);
 
   --scrollbar-track: var(--color-spotme-navy-800);
@@ -577,9 +587,11 @@
   /* CHARTS                                       */
   /* ============================================ */
 
-  --chart-primary: var(--color-spotme-400);
+  --chart-primary: #D9723B;
+  --chart-secondary: #E6BE58;
   --chart-5: var(--color-spotme-navy-300);
   --chart-8: var(--color-spotme-navy-700);
   --chart-9: var(--color-spotme-navy-500);
   --chart-10: var(--color-spotme-navy-700);
+  --chart-colors-grid-border: #2E2C27;
 }
