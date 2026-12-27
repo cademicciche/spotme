@@ -20,6 +20,7 @@ import {
   SkipForward,
   Square,
   Timer,
+  Trash2,
   Trophy,
   X,
 } from 'lucide-react';
@@ -49,7 +50,7 @@ import {
   formatWeight,
   kgToDisplay,
 } from '@/lib/units';
-import { canUserLogSession, getSessionMode } from '@/lib/sessionMode';
+import { canUserDeleteSession, canUserLogSession, getSessionMode } from '@/lib/sessionMode';
 import {
   useWorkoutSessionsStore,
   type CompletionSummary,
@@ -100,6 +101,7 @@ export function WorkoutLoggerPage() {
   const syncOfflineQueue = useWorkoutSessionsStore((s) => s.syncOfflineQueue);
   const setSyncState = useWorkoutSessionsStore((s) => s.setSyncState);
   const completeWorkoutSession = useWorkoutSessionsStore((s) => s.completeWorkoutSession);
+  const deleteUnfinishedSession = useWorkoutSessionsStore((s) => s.deleteUnfinishedSession);
   const subscribeToSession = useWorkoutSessionsStore((s) => s.subscribeToSession);
   const joinSessionBroadcast = useWorkoutSessionsStore((s) => s.joinSessionBroadcast);
 
@@ -109,6 +111,7 @@ export function WorkoutLoggerPage() {
   const sessionMode = getSessionMode(session);
   const isTrainerLed = sessionMode === 'trainer_led';
   const canLog = canUserLogSession(session, userRole);
+  const canDelete = canUserDeleteSession(session, userRole);
   const isReadOnlyViewer = Boolean(session) && !canLog;
   const backToListPath = isTrainerViewer
     ? session?.client_id
@@ -133,6 +136,7 @@ export function WorkoutLoggerPage() {
   const [restTotalSec, setRestTotalSec] = useState<number>(90);
 
   const [finishModalOpen, setFinishModalOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [summary, setSummary] = useState<CompletionSummary | null>(null);
   const [expandedExIds, setExpandedExIds] = useState<Record<string, boolean>>({});
   const autoExpandedForSession = useRef<string | null>(null);
@@ -172,15 +176,22 @@ export function WorkoutLoggerPage() {
   // Live Realtime subscription for read-only viewers (e.g., client watching a trainer-led session)
   useEffect(() => {
     if (!sessionId || !isReadOnlyViewer) return;
-    const unsubscribe = subscribeToSession(sessionId, (status) => {
-      setRealtimeStatus(status);
-      if (status === 'live') {
-        // Catch up any edits that landed right before subscription connected
-        fetchSessionById(sessionId, { applyOfflineOverlay: false, silent: true }).catch(() => {});
+    const unsubscribe = subscribeToSession(
+      sessionId,
+      (status) => {
+        setRealtimeStatus(status);
+        if (status === 'live') {
+          // Catch up any edits that landed right before subscription connected
+          fetchSessionById(sessionId, { applyOfflineOverlay: false, silent: true }).catch(() => {});
+        }
+      },
+      () => {
+        toast.info('This unfinished workout session was deleted');
+        navigate(backToListPath, { replace: true });
       }
-    });
+    );
     return unsubscribe;
-  }, [sessionId, isReadOnlyViewer, subscribeToSession, fetchSessionById]);
+  }, [sessionId, isReadOnlyViewer, subscribeToSession, fetchSessionById, navigate, backToListPath]);
 
   // Continuous silent safety-net sync + focus/visibility refresh for live read-only sessions
   useEffect(() => {
@@ -507,6 +518,51 @@ export function WorkoutLoggerPage() {
     );
   }
 
+  const handleDeleteSession = async () => {
+    if (!session || !canDelete) return;
+    try {
+      await deleteUnfinishedSession(session.id);
+      setDeleteModalOpen(false);
+      toast.success('Unfinished workout session deleted');
+      navigate(backToListPath, { replace: true });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Unable to delete workout session');
+    }
+  };
+
+  const deleteSessionModal = (
+    <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Delete unfinished session &ldquo;{session?.title}&rdquo;?</DialogTitle>
+          <DialogDescription>
+            This permanently discards this unfinished workout session and any logged sets in it.
+            Completed workout sessions cannot be deleted.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setDeleteModalOpen(false)}
+            disabled={finishing}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={handleDeleteSession}
+            disabled={finishing}
+          >
+            <Trash2 className="h-4 w-4" />
+            {finishing ? 'Deleting...' : 'Delete Session'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+
   // Dedicated Live Read-Only View (client watching a trainer-led session, or trainer viewing a client-only session)
   if (isReadOnlyViewer) {
     const totalWorkingSets = exercises
@@ -587,6 +643,19 @@ export function WorkoutLoggerPage() {
                 <RefreshCw className={`h-3.5 w-3.5 ${manualRefreshing ? 'animate-spin' : ''}`} />
                 Refresh
               </Button>
+              {canDelete && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={finishing}
+                  onClick={() => setDeleteModalOpen(true)}
+                  aria-label="Delete session"
+                  className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Delete
+                </Button>
+              )}
             </div>
           </div>
 
@@ -727,6 +796,7 @@ export function WorkoutLoggerPage() {
             </CardContent>
           </Card>
         )}
+        {deleteSessionModal}
       </div>
     );
   }
@@ -816,6 +886,18 @@ export function WorkoutLoggerPage() {
               >
                 <Timer className="size-5.5" />
               </button>
+
+              {canDelete && (
+                <button
+                  type="button"
+                  aria-label="Delete session"
+                  disabled={finishing}
+                  onClick={() => setDeleteModalOpen(true)}
+                  className="inline-flex size-12 items-center justify-center rounded-2xl bg-surface text-destructive active:bg-destructive/10 cursor-pointer"
+                >
+                  <Trash2 className="size-5" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -1351,6 +1433,7 @@ export function WorkoutLoggerPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        {deleteSessionModal}
       </div>
     );
   }
@@ -1429,6 +1512,20 @@ export function WorkoutLoggerPage() {
                 </>
               )}
             </button>
+
+            {canDelete && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={finishing}
+                onClick={() => setDeleteModalOpen(true)}
+                aria-label="Delete session"
+                className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Delete
+              </Button>
+            )}
 
             <Button
               size="sm"
@@ -1837,6 +1934,7 @@ export function WorkoutLoggerPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {deleteSessionModal}
     </div>
   );
 }

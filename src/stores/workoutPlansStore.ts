@@ -86,6 +86,7 @@ interface WorkoutPlansStoreState {
   publishPlan: (input: PublishPlanInput) => Promise<{ planId: string; version: PlanVersion }>;
   duplicatePlan: (sourcePlan: WorkoutPlanRecord, trainerId: string) => Promise<string>;
   setPlanArchived: (planId: string, archived: boolean) => Promise<void>;
+  deletePlan: (planId: string) => Promise<void>;
   reset: () => void;
 }
 
@@ -453,6 +454,55 @@ export const useWorkoutPlansStore = create<WorkoutPlansStoreState>((set, get) =>
       });
     } catch (err) {
       const msg = toErrorMessage(err, 'Failed to update plan archive state');
+      set({ saving: false, error: msg });
+      throw err;
+    }
+  },
+
+  deletePlan: async (planId) => {
+    set({ saving: true, error: null });
+    try {
+      const { error } = await supabase.rpc('delete_workout_plan', {
+        p_plan_id: planId,
+      });
+      if (error) throw error;
+
+      set((state) => {
+        const nextPlansById = { ...state.plansById };
+        delete nextPlansById[planId];
+
+        const nextPlanIdsByTrainerId: Record<string, string[]> = {};
+        for (const [tid, ids] of Object.entries(state.planIdsByTrainerId)) {
+          nextPlanIdsByTrainerId[tid] = ids.filter((id) => id !== planId);
+        }
+
+        const removedVersionIds = new Set(
+          Object.values(state.versionsById)
+            .filter((v) => v.plan_id === planId)
+            .map((v) => v.id)
+        );
+        const existingPlan = state.plansById[planId];
+        if (existingPlan?.current_version_id) {
+          removedVersionIds.add(existingPlan.current_version_id);
+        }
+
+        const nextVersionsById = { ...state.versionsById };
+        const nextDaysByVersionId = { ...state.daysByVersionId };
+        for (const vid of removedVersionIds) {
+          delete nextVersionsById[vid];
+          delete nextDaysByVersionId[vid];
+        }
+
+        return {
+          plansById: nextPlansById,
+          planIdsByTrainerId: nextPlanIdsByTrainerId,
+          versionsById: nextVersionsById,
+          daysByVersionId: nextDaysByVersionId,
+          saving: false,
+        };
+      });
+    } catch (err) {
+      const msg = toErrorMessage(err, 'Failed to delete workout plan');
       set({ saving: false, error: msg });
       throw err;
     }

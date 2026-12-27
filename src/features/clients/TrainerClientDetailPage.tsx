@@ -33,6 +33,7 @@ import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { formatDateTimeInTz } from '@/lib/timezone';
 import { formatDistance, formatDuration, formatVolume, formatWeight } from '@/lib/units';
 import {
+  canUserDeleteSession,
   getSessionMode,
   getSessionModeLabel,
   resolvePlanDaySessionMode,
@@ -49,11 +50,13 @@ import {
   useWorkoutSessionsStore,
 } from '@/stores';
 import type {
+  PlanAssignment,
   PlanDay,
   Profile,
   RelationshipStatus,
   SessionMode,
   TrainerClient,
+  WorkoutSession,
 } from '@/types/database';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
@@ -83,6 +86,8 @@ export function TrainerClientDetailPage() {
   const [assignPlanId, setAssignPlanId] = useState('');
   const [assignStartDate, setAssignStartDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [assignNotes, setAssignNotes] = useState('');
+  const [unassignTarget, setUnassignTarget] = useState<PlanAssignment | null>(null);
+  const [deleteSessionTarget, setDeleteSessionTarget] = useState<WorkoutSession | null>(null);
   const [relLoaded, setRelLoaded] = useState(false);
 
   const unit = profile?.preferred_unit ?? 'lb';
@@ -102,6 +107,7 @@ export function TrainerClientDetailPage() {
   const fetchAssignmentsByClient = usePlanAssignmentsStore((s) => s.fetchByClient);
   const assignWorkoutPlan = usePlanAssignmentsStore((s) => s.assignWorkoutPlan);
   const setPlanDaySessionMode = usePlanAssignmentsStore((s) => s.setPlanDaySessionMode);
+  const unassignWorkoutPlan = usePlanAssignmentsStore((s) => s.unassignWorkoutPlan);
 
   const sessionQueryKey = clientId ? `client-detail:${clientId}` : '';
   const sessionIds = useWorkoutSessionsStore((s) =>
@@ -112,6 +118,7 @@ export function TrainerClientDetailPage() {
   const fetchSessionsByClient = useWorkoutSessionsStore((s) => s.fetchByClient);
   const startWorkoutSession = useWorkoutSessionsStore((s) => s.startWorkoutSession);
   const setWorkoutSessionMode = useWorkoutSessionsStore((s) => s.setWorkoutSessionMode);
+  const deleteUnfinishedSession = useWorkoutSessionsStore((s) => s.deleteUnfinishedSession);
 
   const apptQueryKey = clientId ? `client-detail:${clientId}` : '';
   const apptIds = useAppointmentsStore((s) =>
@@ -292,6 +299,38 @@ export function TrainerClientDetailPage() {
       );
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not change session mode');
+    }
+  };
+
+  const handleUnassignPlan = async () => {
+    if (!unassignTarget || !clientId || !trainerId) return;
+    try {
+      await unassignWorkoutPlan({
+        assignmentId: unassignTarget.id,
+        clientId,
+        trainerId,
+      });
+      toast.success(
+        `Unassigned "${unassignTarget.workout_plans?.name ?? 'Workout Plan'}" from client`
+      );
+      setUnassignTarget(null);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not unassign workout plan');
+    }
+  };
+
+  const handleDeleteUnfinishedSession = async () => {
+    if (!deleteSessionTarget) return;
+    try {
+      const deletedId = deleteSessionTarget.id;
+      await deleteUnfinishedSession(deletedId);
+      if (selectedSessionId === deletedId) {
+        setSelectedSessionId(null);
+      }
+      toast.success(`Deleted unfinished session "${deleteSessionTarget.title}"`);
+      setDeleteSessionTarget(null);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not delete workout session');
     }
   };
 
@@ -496,11 +535,24 @@ export function TrainerClientDetailPage() {
                     {client.full_name} can watch updates live (read-only) while you log sets.
                   </p>
                 </div>
-                <Button asChild>
-                  <Link to={`/trainer/workouts/log/${liveTrainerLedSessions[0].id}`}>
-                    <Play className="h-4 w-4 fill-current" /> Resume Live Session
-                  </Link>
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button asChild>
+                    <Link to={`/trainer/workouts/log/${liveTrainerLedSessions[0].id}`}>
+                      <Play className="h-4 w-4 fill-current" /> Resume Live Session
+                    </Link>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={sessionSaving}
+                    onClick={() => setDeleteSessionTarget(liveTrainerLedSessions[0])}
+                    aria-label={`Delete unfinished session ${liveTrainerLedSessions[0].title}`}
+                    className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           )}
@@ -697,6 +749,19 @@ export function TrainerClientDetailPage() {
                             </Link>
                           </Button>
                         )}
+                      {canUserDeleteSession(activeSession, 'trainer') && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={sessionSaving}
+                          onClick={() => setDeleteSessionTarget(activeSession)}
+                          aria-label={`Delete session ${activeSession.title}`}
+                          className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Delete
+                        </Button>
+                      )}
                       <Badge variant={activeSession.status === 'completed' ? 'success' : 'default'}>
                         {activeSession.status.replace('_', ' ')}
                       </Badge>
@@ -956,9 +1021,22 @@ export function TrainerClientDetailPage() {
                           {a.notes ? ` • ${a.notes}` : ''}
                         </p>
                       </div>
-                      <Button variant="outline" size="sm" asChild>
-                        <Link to={`/trainer/plans/${a.plan_id}`}>Open Plan Builder</Link>
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button variant="outline" size="sm" asChild>
+                          <Link to={`/trainer/plans/${a.plan_id}`}>Open Plan Builder</Link>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={assigningPlan}
+                          onClick={() => setUnassignTarget(a)}
+                          aria-label={`Unassign ${a.workout_plans?.name ?? 'Workout Plan'}`}
+                          className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Unassign
+                        </Button>
+                      </div>
                     </div>
 
                     {a.status === 'active' && planDays.length > 0 && (
@@ -1166,6 +1244,80 @@ export function TrainerClientDetailPage() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      {/* Unassign Plan Confirmation Dialog */}
+      <Dialog
+        open={Boolean(unassignTarget)}
+        onOpenChange={(open) => !open && setUnassignTarget(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Unassign &ldquo;{unassignTarget?.workout_plans?.name ?? 'Workout Plan'}&rdquo;?
+            </DialogTitle>
+            <DialogDescription>
+              This removes the assigned plan from {client.full_name}. Past completed workouts remain
+              in their history, and the plan template stays in your Plans library.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setUnassignTarget(null)}
+              disabled={assigningPlan}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleUnassignPlan}
+              disabled={assigningPlan}
+            >
+              <Trash2 className="h-4 w-4" />
+              {assigningPlan ? 'Unassigning...' : 'Unassign Plan'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Unfinished Session Confirmation Dialog */}
+      <Dialog
+        open={Boolean(deleteSessionTarget)}
+        onOpenChange={(open) => !open && setDeleteSessionTarget(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Delete unfinished session &ldquo;{deleteSessionTarget?.title}&rdquo;?
+            </DialogTitle>
+            <DialogDescription>
+              This permanently discards this unfinished workout session and any sets logged in it so
+              far. Completed workout sessions cannot be deleted.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteSessionTarget(null)}
+              disabled={sessionSaving}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleDeleteUnfinishedSession}
+              disabled={sessionSaving}
+            >
+              <Trash2 className="h-4 w-4" />
+              {sessionSaving ? 'Deleting...' : 'Delete Session'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Assign Plan Modal */}
       <Dialog open={assignOpen} onOpenChange={setAssignOpen}>

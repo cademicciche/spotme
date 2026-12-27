@@ -53,6 +53,19 @@ export function canUserLogSession(
   return mode === 'trainer_led' ? role === 'trainer' : role === 'client';
 }
 
+export function canUserDeleteSession(
+  session: Pick<WorkoutSession, 'session_mode' | 'status'> | null | undefined,
+  role: UserRole | null | undefined
+): boolean {
+  if (!session || !role) return false;
+  if (session.status === 'completed') return false;
+  const mode = getSessionMode(session);
+  if (mode === 'trainer_led') {
+    return role === 'trainer';
+  }
+  return role === 'client' || role === 'trainer';
+}
+
 export function getSessionModeLabel(mode: SessionMode): string {
   return mode === 'trainer_led' ? 'Trainer-led' : 'Client-only';
 }

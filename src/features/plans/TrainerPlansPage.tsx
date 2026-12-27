@@ -7,6 +7,7 @@ import {
   Edit3,
   Plus,
   RotateCcw,
+  Trash2,
   UserCheck,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -41,6 +42,7 @@ export function TrainerPlansPage() {
 
   const [showArchived, setShowArchived] = useState(false);
   const [assignTargetPlan, setAssignTargetPlan] = useState<WorkoutPlanRecord | null>(null);
+  const [deleteTargetPlan, setDeleteTargetPlan] = useState<WorkoutPlanRecord | null>(null);
   const [selectedClientId, setSelectedClientId] = useState('');
   const [startDate, setStartDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [assignNotes, setAssignNotes] = useState('');
@@ -55,6 +57,7 @@ export function TrainerPlansPage() {
   const fetchPlansByTrainer = useWorkoutPlansStore((s) => s.fetchPlansByTrainer);
   const setPlanArchived = useWorkoutPlansStore((s) => s.setPlanArchived);
   const duplicatePlan = useWorkoutPlansStore((s) => s.duplicatePlan);
+  const deletePlan = useWorkoutPlansStore((s) => s.deletePlan);
 
   const clientIds = useTrainerClientsStore((s) =>
     trainerId ? (s.idsByTrainerId[trainerId] ?? EMPTY_IDS) : EMPTY_IDS
@@ -64,6 +67,7 @@ export function TrainerPlansPage() {
 
   const assignSaving = usePlanAssignmentsStore((s) => s.saving);
   const assignWorkoutPlan = usePlanAssignmentsStore((s) => s.assignWorkoutPlan);
+  const removeAssignmentsForPlan = usePlanAssignmentsStore((s) => s.removeAssignmentsForPlan);
 
   useEffect(() => {
     if (!trainerId) return;
@@ -109,6 +113,18 @@ export function TrainerPlansPage() {
       navigate(`/trainer/plans/${newId}`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to duplicate plan');
+    }
+  };
+
+  const handleDeletePlan = async () => {
+    if (!deleteTargetPlan) return;
+    try {
+      await deletePlan(deleteTargetPlan.id);
+      removeAssignmentsForPlan(deleteTargetPlan.id);
+      toast.success(`"${deleteTargetPlan.name}" permanently deleted`);
+      setDeleteTargetPlan(null);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to delete plan');
     }
   };
 
@@ -245,12 +261,23 @@ export function TrainerPlansPage() {
                       variant="ghost"
                       onClick={() => handleArchiveToggle(plan.id, !plan.is_archived)}
                       aria-label={plan.is_archived ? 'Restore plan' : 'Archive plan'}
+                      title={plan.is_archived ? 'Restore plan' : 'Archive plan'}
                     >
                       {plan.is_archived ? (
                         <RotateCcw className="h-3.5 w-3.5" />
                       ) : (
                         <Archive className="h-3.5 w-3.5 text-muted-foreground" />
                       )}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setDeleteTargetPlan(plan)}
+                      disabled={plansSaving}
+                      aria-label={`Delete ${plan.name}`}
+                      title="Delete plan permanently"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-destructive" />
                     </Button>
                   </div>
                 </CardContent>
@@ -259,6 +286,56 @@ export function TrainerPlansPage() {
           })}
         </div>
       )}
+
+      {/* Permanent Delete Plan Confirmation Dialog */}
+      <Dialog
+        open={Boolean(deleteTargetPlan)}
+        onOpenChange={(open) => !open && setDeleteTargetPlan(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete &ldquo;{deleteTargetPlan?.name}&rdquo; permanently?</DialogTitle>
+            <DialogDescription>
+              This permanently removes the plan, all of its versions, workout days, exercises, and
+              client assignments from the database. Past completed workout logs stay intact. If you
+              only want to hide this plan, archive it instead.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteTargetPlan(null)}
+              disabled={plansSaving}
+            >
+              Cancel
+            </Button>
+            {deleteTargetPlan && !deleteTargetPlan.is_archived && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={plansSaving}
+                onClick={async () => {
+                  const id = deleteTargetPlan.id;
+                  setDeleteTargetPlan(null);
+                  await handleArchiveToggle(id, true);
+                }}
+              >
+                <Archive className="h-4 w-4" /> Archive Instead
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={plansSaving}
+              onClick={handleDeletePlan}
+            >
+              <Trash2 className="h-4 w-4" />
+              {plansSaving ? 'Deleting...' : 'Delete Permanently'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Assign Modal */}
       <Dialog

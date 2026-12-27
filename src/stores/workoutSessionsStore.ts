@@ -3,6 +3,7 @@ import {
   enqueueSetUpdate,
   flushOfflineQueue,
   loadOfflineQueue,
+  removeSessionFromOfflineQueue,
   type SyncState,
 } from '@/lib/offlineQueue';
 import { supabase } from '@/lib/supabase';
@@ -157,6 +158,7 @@ function retainBroadcastChannel(topic: string): BroadcastChannelEntry | null {
     'set_added',
     'exercise_updated',
     'session_updated',
+    'session_deleted',
     'session_changed',
   ];
   for (const ev of wireEvents) {
@@ -330,7 +332,9 @@ interface WorkoutSessionsStoreState {
   setSyncState: (state: SyncState) => void;
   completeWorkoutSession: (sessionId: string, clientNotes: string) => Promise<CompletionSummary>;
   setWorkoutSessionMode: (sessionId: string, sessionMode: SessionMode) => Promise<WorkoutSession>;
+  deleteUnfinishedSession: (sessionId: string) => Promise<void>;
   applyRealtimeSessionUpdate: (sessionRow: Partial<WorkoutSession> & { id: string }) => void;
+  applyRealtimeSessionDelete: (sessionId: string) => void;
   applyRealtimeExerciseChange: (
     sessionId: string,
     eventType: 'INSERT' | 'UPDATE' | 'DELETE',
@@ -343,7 +347,8 @@ interface WorkoutSessionsStoreState {
   ) => void;
   subscribeToSession: (
     sessionId: string,
-    onStatusChange?: (status: RealtimeConnectionStatus) => void
+    onStatusChange?: (status: RealtimeConnectionStatus) => void,
+    onSessionDeleted?: () => void
   ) => () => void;
   subscribeToClientSessions: (clientId: string, queryKey?: string) => () => void;
   appendFeedbackToSession: (sessionId: string, feedback: WorkoutFeedback) => void;
@@ -947,6 +952,50 @@ export const useWorkoutSessionsStore = create<WorkoutSessionsStoreState>((set, g
     }
   },
 
+  deleteUnfinishedSession: async (sessionId) => {
+    set({ saving: true, error: null });
+    try {
+      const existing = get().byId[sessionId];
+      const { error } = await supabase.rpc('delete_unfinished_workout_session', {
+        p_session_id: sessionId,
+      });
+      if (error) throw error;
+
+      const remainingQueue = removeSessionFromOfflineQueue(sessionId);
+
+      emitBroadcast(`live-session-bc:${sessionId}`, 'session_deleted', {
+        id: sessionId,
+      });
+      if (existing?.client_id) {
+        emitBroadcast(`live-client-bc:${existing.client_id}`, 'session_changed', {
+          session_id: sessionId,
+          deleted: true,
+        });
+      }
+
+      set((state) => {
+        const nextById = { ...state.byId };
+        delete nextById[sessionId];
+
+        const nextIdsByQueryKey: Record<string, string[]> = {};
+        for (const [qk, ids] of Object.entries(state.idsByQueryKey)) {
+          nextIdsByQueryKey[qk] = ids.filter((id) => id !== sessionId);
+        }
+
+        return {
+          byId: nextById,
+          idsByQueryKey: nextIdsByQueryKey,
+          pendingQueueCount: remainingQueue.length,
+          saving: false,
+        };
+      });
+    } catch (err) {
+      const msg = toErrorMessage(err, 'Failed to delete workout session');
+      set({ saving: false, error: msg });
+      throw err;
+    }
+  },
+
   applyRealtimeSessionUpdate: (sessionRow) => {
     const normalized = normalizeSessionNumericFields(sessionRow);
     set((state) => {
@@ -960,6 +1009,21 @@ export const useWorkoutSessionsStore = create<WorkoutSessionsStoreState>((set, g
             ...normalized,
           },
         },
+      };
+    });
+  },
+
+  applyRealtimeSessionDelete: (sessionId) => {
+    set((state) => {
+      const nextById = { ...state.byId };
+      delete nextById[sessionId];
+      const nextIdsByQueryKey: Record<string, string[]> = {};
+      for (const [qk, ids] of Object.entries(state.idsByQueryKey)) {
+        nextIdsByQueryKey[qk] = ids.filter((id) => id !== sessionId);
+      }
+      return {
+        byId: nextById,
+        idsByQueryKey: nextIdsByQueryKey,
       };
     });
   },
@@ -1052,7 +1116,7 @@ export const useWorkoutSessionsStore = create<WorkoutSessionsStoreState>((set, g
     });
   },
 
-  subscribeToSession: (sessionId, onStatusChange) => {
+  subscribeToSession: (sessionId, onStatusChange, onSessionDeleted) => {
     if (typeof supabase.channel !== 'function') {
       return () => {};
     }
@@ -1079,6 +1143,11 @@ export const useWorkoutSessionsStore = create<WorkoutSessionsStoreState>((set, g
           filter: `id=eq.${sessionId}`,
         },
         (payload) => {
+          if (payload.eventType === 'DELETE') {
+            get().applyRealtimeSessionDelete(sessionId);
+            onSessionDeleted?.();
+            return;
+          }
           if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
             const next = payload.new as Partial<WorkoutSession> & { id?: string };
             if (next.id) {
@@ -1153,6 +1222,9 @@ export const useWorkoutSessionsStore = create<WorkoutSessionsStoreState>((set, g
             'UPDATE',
             payload as Partial<WorkoutExercise> & { id?: string }
           );
+        } else if (event === 'session_deleted') {
+          get().applyRealtimeSessionDelete(sessionId);
+          onSessionDeleted?.();
         } else if (event === 'session_updated') {
           if ('id' in payload) {
             get().applyRealtimeSessionUpdate(
@@ -1211,6 +1283,14 @@ export const useWorkoutSessionsStore = create<WorkoutSessionsStoreState>((set, g
           filter: `client_id=eq.${clientId}`,
         },
         (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const oldRow = payload.old as { id?: string };
+            if (oldRow?.id) {
+              get().applyRealtimeSessionDelete(oldRow.id);
+            }
+            refreshClientList();
+            return;
+          }
           if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
             const row = normalizeSessionNumericFields(
               payload.new as WorkoutSessionWithPrSets

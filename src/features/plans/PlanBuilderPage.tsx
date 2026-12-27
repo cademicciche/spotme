@@ -31,6 +31,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -40,7 +41,7 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { displayToKg, kgToDisplay } from '@/lib/units';
 import { WEEKDAY_NAMES, cn } from '@/lib/utils';
-import { useExercisesStore, useWorkoutPlansStore } from '@/stores';
+import { useExercisesStore, usePlanAssignmentsStore, useWorkoutPlansStore } from '@/stores';
 import type { ExerciseMutationPayload } from '@/stores/exercisesStore';
 import type { Exercise, PlanScheduleMode, SessionMode } from '@/types/database';
 import { toast } from 'sonner';
@@ -95,6 +96,8 @@ export function PlanBuilderPage() {
   const saving = useWorkoutPlansStore((s) => s.saving);
   const fetchPlanDetail = useWorkoutPlansStore((s) => s.fetchPlanDetail);
   const publishPlan = useWorkoutPlansStore((s) => s.publishPlan);
+  const deletePlan = useWorkoutPlansStore((s) => s.deletePlan);
+  const removeAssignmentsForPlan = usePlanAssignmentsStore((s) => s.removeAssignmentsForPlan);
 
   // Plan metadata state
   const [name, setName] = useState('');
@@ -115,6 +118,7 @@ export function PlanBuilderPage() {
   const [viewMode, setViewMode] = useState<'focused' | 'all'>('focused');
   const [desktopLibraryOpen, setDesktopLibraryOpen] = useState(true);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [pickerTargetDayId, setPickerTargetDayId] = useState<string | null>(null);
   const [swapTarget, setSwapTarget] = useState<{
     dayLocalId: string;
@@ -432,6 +436,19 @@ export function PlanBuilderPage() {
       }
       return next;
     });
+  };
+
+  const handleDeleteCurrentPlan = async () => {
+    if (isNew || !planId) return;
+    try {
+      await deletePlan(planId);
+      removeAssignmentsForPlan(planId);
+      toast.success('Workout plan permanently deleted');
+      setDeleteDialogOpen(false);
+      navigate('/trainer/plans', { replace: true });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete plan');
+    }
   };
 
   const handleSave = async (e?: React.FormEvent) => {
@@ -1078,6 +1095,21 @@ export function PlanBuilderPage() {
                   Apply updates to future workouts for assigned clients (completed workouts
                   stay unchanged)
                 </label>
+                <div className="flex items-center justify-between gap-2 border-t border-line-2 pt-2.5 sm:col-span-2">
+                  <p className="text-xs text-muted-foreground-1">
+                    Permanently delete this plan and all of its versions, days, and client assignments.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={saving}
+                    onClick={() => setDeleteDialogOpen(true)}
+                    className="shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  >
+                    <Trash2 className="size-3.5" /> Delete Plan
+                  </Button>
+                </div>
               </div>
             )}
           </div>
@@ -1337,6 +1369,38 @@ export function PlanBuilderPage() {
               setMobileSheetOpen(false);
             }}
           />
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Plan Confirmation Dialog */}
+      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete &ldquo;{name.trim() || 'this plan'}&rdquo; permanently?</DialogTitle>
+            <DialogDescription>
+              This permanently deletes the plan, all versions, workout days, exercises, and client
+              assignments from the database. Past completed workout logs stay intact.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteDialogOpen(false)}
+              disabled={saving}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleDeleteCurrentPlan}
+              disabled={saving}
+            >
+              <Trash2 className="size-4" />
+              {saving ? 'Deleting...' : 'Delete Permanently'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

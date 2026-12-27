@@ -57,6 +57,12 @@ export function enqueueSetUpdate(item: Omit<QueuedSetUpdate, 'queuedAt'>): Queue
   return next;
 }
 
+export function removeSessionFromOfflineQueue(sessionId: string): QueuedSetUpdate[] {
+  const next = loadOfflineQueue().filter((item) => item.sessionId !== sessionId);
+  saveOfflineQueue(next);
+  return next;
+}
+
 export async function flushOfflineQueue(): Promise<{ synced: number; remaining: number }> {
   const queue = loadOfflineQueue();
   if (queue.length === 0) return { synced: 0, remaining: 0 };

@@ -276,6 +276,95 @@ begin
   perform pg_temp.act_as('33333333-3333-4333-8333-333333333333');
   perform public.complete_workout_session(v_client_session_id, 'Felt good');
 
+  -- TEST 5b: Deleting unfinished workout sessions, unassigning plans, and permanently deleting plans
+  -- Completed sessions CANNOT be deleted by client or trainer
+  v_failed := false;
+  begin
+    perform public.delete_unfinished_workout_session(v_client_session_id);
+  exception when sqlstate 'P0001' then
+    v_failed := true;
+  end;
+  assert v_failed, 'Client must NOT be able to delete a completed workout session';
+
+  perform pg_temp.act_as('11111111-1111-4111-8111-111111111111');
+  v_failed := false;
+  begin
+    perform public.delete_unfinished_workout_session(v_trainer_session_id);
+  exception when sqlstate 'P0001' then
+    v_failed := true;
+  end;
+  assert v_failed, 'Trainer must NOT be able to delete a completed workout session';
+
+  -- Start an unfinished trainer_led session: client CANNOT delete, trainer CAN delete
+  v_trainer_session_id := public.start_workout_session(v_assign_id, v_trainer_day_id, current_date + 1);
+
+  perform pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+  v_failed := false;
+  begin
+    perform public.delete_unfinished_workout_session(v_trainer_session_id);
+  exception when sqlstate '42501' then
+    v_failed := true;
+  end;
+  assert v_failed, 'Client must NOT be able to delete an unfinished trainer_led session';
+
+  perform pg_temp.act_as('11111111-1111-4111-8111-111111111111');
+  perform public.delete_unfinished_workout_session(v_trainer_session_id);
+  select count(*) into v_visible_count from public.workout_sessions where id = v_trainer_session_id;
+  assert v_visible_count = 0, 'Trainer must be able to delete an unfinished trainer_led session';
+
+  -- Start an unfinished client_only session: trainer CAN delete it
+  perform pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+  v_client_session_id := public.start_workout_session(v_assign_id, v_client_day_id, current_date + 1);
+
+  perform pg_temp.act_as('11111111-1111-4111-8111-111111111111');
+  perform public.delete_unfinished_workout_session(v_client_session_id);
+  select count(*) into v_visible_count from public.workout_sessions where id = v_client_session_id;
+  assert v_visible_count = 0, 'Trainer must be able to delete an unfinished client_only session';
+
+  -- Start another unfinished client_only session: client CAN delete it
+  perform pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+  v_client_session_id := public.start_workout_session(v_assign_id, v_client_day_id, current_date + 2);
+  perform public.delete_unfinished_workout_session(v_client_session_id);
+  select count(*) into v_visible_count from public.workout_sessions where id = v_client_session_id;
+  assert v_visible_count = 0, 'Client must be able to delete an unfinished client_only session';
+
+  -- Client CANNOT unassign or delete trainer plan
+  v_failed := false;
+  begin
+    perform public.unassign_workout_plan(v_assign_id);
+  exception when sqlstate '42501' then
+    v_failed := true;
+  end;
+  assert v_failed, 'Client must NOT be able to unassign a workout plan';
+
+  v_failed := false;
+  begin
+    perform public.delete_workout_plan(v_plan_id);
+  exception when sqlstate '42501' then
+    v_failed := true;
+  end;
+  assert v_failed, 'Client must NOT be able to delete a workout plan';
+
+  -- Trainer CAN unassign plan and permanently delete all plan data
+  perform pg_temp.act_as('11111111-1111-4111-8111-111111111111');
+  perform public.unassign_workout_plan(v_assign_id);
+  select count(*) into v_visible_count from public.plan_assignments where id = v_assign_id;
+  assert v_visible_count = 0, 'Trainer must be able to unassign a workout plan';
+
+  -- Re-assign and verify permanent plan deletion cleans up plan + versions + days + exercises + assignments
+  v_assign_id := public.assign_workout_plan(v_plan_id, '33333333-3333-4333-8333-333333333333', current_date, 'Reassigned');
+  perform public.delete_workout_plan(v_plan_id);
+  perform pg_temp.reset_admin();
+
+  select count(*) into v_visible_count from public.workout_plans where id = v_plan_id;
+  assert v_visible_count = 0, 'Deleted plan must be removed from workout_plans';
+  select count(*) into v_visible_count from public.plan_versions where plan_id = v_plan_id;
+  assert v_visible_count = 0, 'Deleted plan must remove all plan_versions';
+  select count(*) into v_visible_count from public.plan_days where plan_version_id = v_version_id;
+  assert v_visible_count = 0, 'Deleted plan must remove all plan_days';
+  select count(*) into v_visible_count from public.plan_assignments where plan_id = v_plan_id;
+  assert v_visible_count = 0, 'Deleted plan must remove all plan_assignments';
+
   perform pg_temp.reset_admin();
 end $$;
 

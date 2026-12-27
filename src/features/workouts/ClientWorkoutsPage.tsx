@@ -9,23 +9,36 @@ import {
   Lock,
   Play,
   Radio,
+  Trash2,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { EmptyState, PageHeader, Skeleton } from '@/components/ui/feedback';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs-switch';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { formatDuration, formatRepRange, formatVolume, formatWeight } from '@/lib/units';
-import { getSessionMode, resolvePlanDaySessionMode } from '@/lib/sessionMode';
+import {
+  canUserDeleteSession,
+  getSessionMode,
+  resolvePlanDaySessionMode,
+} from '@/lib/sessionMode';
 import { WEEKDAY_NAMES } from '@/lib/utils';
 import {
   usePlanAssignmentsStore,
   useWorkoutPlansStore,
   useWorkoutSessionsStore,
 } from '@/stores';
-import type { PlanDay } from '@/types/database';
+import type { PlanDay, WorkoutSession } from '@/types/database';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 
@@ -39,6 +52,7 @@ export function ClientWorkoutsPage() {
   const unit = profile?.preferred_unit ?? 'lb';
   const clientId = profile?.id ?? null;
   const [mobileTab, setMobileTab] = useState<'plan' | 'history'>('plan');
+  const [deleteTargetSession, setDeleteTargetSession] = useState<WorkoutSession | null>(null);
 
   const assignmentIds = usePlanAssignmentsStore((s) =>
     clientId ? (s.idsByClientId[clientId] ?? EMPTY_IDS) : EMPTY_IDS
@@ -58,6 +72,7 @@ export function ClientWorkoutsPage() {
   const startingSession = useWorkoutSessionsStore((s) => s.saving);
   const fetchSessionsByClient = useWorkoutSessionsStore((s) => s.fetchByClient);
   const startWorkoutSession = useWorkoutSessionsStore((s) => s.startWorkoutSession);
+  const deleteUnfinishedSession = useWorkoutSessionsStore((s) => s.deleteUnfinishedSession);
   const subscribeToClientSessions = useWorkoutSessionsStore((s) => s.subscribeToClientSessions);
 
   useEffect(() => {
@@ -134,12 +149,60 @@ export function ClientWorkoutsPage() {
     }
   };
 
+  const handleDeleteUnfinishedSession = async () => {
+    if (!deleteTargetSession) return;
+    try {
+      await deleteUnfinishedSession(deleteTargetSession.id);
+      toast.success(`Deleted unfinished workout "${deleteTargetSession.title}"`);
+      setDeleteTargetSession(null);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Unable to delete workout');
+    }
+  };
+
   const inProgressSessions = historySessions.filter((s) => s.status === 'in_progress');
   const completedSessions = historySessions.filter((s) => s.status === 'completed');
   const activeInProgress = inProgressSessions[0] ?? null;
   const activeInProgressIsTrainerLed = activeInProgress
     ? getSessionMode(activeInProgress) === 'trainer_led'
     : false;
+  const canDeleteActiveInProgress = canUserDeleteSession(activeInProgress, 'client');
+
+  const deleteSessionDialog = (
+    <Dialog
+      open={Boolean(deleteTargetSession)}
+      onOpenChange={(open) => !open && setDeleteTargetSession(null)}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Delete unfinished workout &ldquo;{deleteTargetSession?.title}&rdquo;?</DialogTitle>
+          <DialogDescription>
+            This permanently discards this unfinished workout session and any logged sets in it.
+            Completed workouts cannot be deleted.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setDeleteTargetSession(null)}
+            disabled={startingSession}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={handleDeleteUnfinishedSession}
+            disabled={startingSession}
+          >
+            <Trash2 className="h-4 w-4" />
+            {startingSession ? 'Deleting...' : 'Delete Workout'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 
   // Dedicated oversized athletic mobile Workouts screen (desktop & tablet unchanged below)
   if (isMobile) {
@@ -205,19 +268,34 @@ export function ClientWorkoutsPage() {
                 </p>
               </div>
             </div>
-            <Button size="lg" asChild className="w-full">
-              <Link to={`/client/workouts/log/${activeInProgress.id}`}>
-                {activeInProgressIsTrainerLed ? (
-                  <>
-                    <Eye className="size-5" /> Watch Live
-                  </>
-                ) : (
-                  <>
-                    <Play className="size-5 fill-current" /> Resume Workout
-                  </>
-                )}
-              </Link>
-            </Button>
+            <div className="flex flex-col gap-2">
+              <Button size="lg" asChild className="w-full">
+                <Link to={`/client/workouts/log/${activeInProgress.id}`}>
+                  {activeInProgressIsTrainerLed ? (
+                    <>
+                      <Eye className="size-5" /> Watch Live
+                    </>
+                  ) : (
+                    <>
+                      <Play className="size-5 fill-current" /> Resume Workout
+                    </>
+                  )}
+                </Link>
+              </Button>
+              {canDeleteActiveInProgress && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={startingSession}
+                  onClick={() => setDeleteTargetSession(activeInProgress)}
+                  aria-label={`Delete unfinished workout ${activeInProgress.title}`}
+                  className="w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <Trash2 className="size-4" /> Delete Unfinished Workout
+                </Button>
+              )}
+            </div>
           </div>
         )}
 
@@ -399,6 +477,7 @@ export function ClientWorkoutsPage() {
             })}
           </div>
         )}
+        {deleteSessionDialog}
       </div>
     );
   }
@@ -427,19 +506,34 @@ export function ClientWorkoutsPage() {
                     )}`}
               </p>
             </div>
-            <Button asChild>
-              <Link to={`/client/workouts/log/${activeInProgress.id}`}>
-                {activeInProgressIsTrainerLed ? (
-                  <>
-                    <Eye className="h-4 w-4" /> Watch Live
-                  </>
-                ) : (
-                  <>
-                    <Play className="h-4 w-4 fill-current" /> Resume
-                  </>
-                )}
-              </Link>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button asChild>
+                <Link to={`/client/workouts/log/${activeInProgress.id}`}>
+                  {activeInProgressIsTrainerLed ? (
+                    <>
+                      <Eye className="h-4 w-4" /> Watch Live
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-4 w-4 fill-current" /> Resume
+                    </>
+                  )}
+                </Link>
+              </Button>
+              {canDeleteActiveInProgress && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={startingSession}
+                  onClick={() => setDeleteTargetSession(activeInProgress)}
+                  aria-label={`Delete unfinished workout ${activeInProgress.title}`}
+                  className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Delete
+                </Button>
+              )}
+            </div>
           </CardContent>
         </Card>
       )}
@@ -606,6 +700,7 @@ export function ClientWorkoutsPage() {
           )}
         </TabsContent>
       </Tabs>
+      {deleteSessionDialog}
     </div>
   );
 }

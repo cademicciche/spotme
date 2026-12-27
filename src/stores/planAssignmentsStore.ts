@@ -32,6 +32,12 @@ interface PlanAssignmentsStoreState {
     planDayId: string;
     sessionMode: SessionMode;
   }) => Promise<void>;
+  unassignWorkoutPlan: (params: {
+    assignmentId: string;
+    clientId?: string;
+    trainerId?: string;
+  }) => Promise<void>;
+  removeAssignmentsForPlan: (planId: string) => void;
   reset: () => void;
 }
 
@@ -168,6 +174,74 @@ export const usePlanAssignmentsStore = create<PlanAssignmentsStoreState>((set, g
       set({ saving: false, error: msg });
       throw err;
     }
+  },
+
+  unassignWorkoutPlan: async ({ assignmentId, clientId, trainerId }) => {
+    set({ saving: true, error: null });
+    try {
+      const existing = get().byId[assignmentId];
+      const { error } = await supabase.rpc('unassign_workout_plan', {
+        p_assignment_id: assignmentId,
+      });
+      if (error) throw error;
+
+      const resolvedClientId = clientId ?? existing?.client_id;
+      const resolvedTrainerId = trainerId ?? existing?.trainer_id;
+
+      set((state) => {
+        const nextById = { ...state.byId };
+        delete nextById[assignmentId];
+
+        const nextIdsByClientId: Record<string, string[]> = {};
+        for (const [cid, ids] of Object.entries(state.idsByClientId)) {
+          nextIdsByClientId[cid] = ids.filter((id) => id !== assignmentId);
+        }
+
+        return {
+          byId: nextById,
+          idsByClientId: nextIdsByClientId,
+          saving: false,
+        };
+      });
+
+      if (resolvedTrainerId) {
+        useWorkoutPlansStore.getState().fetchPlansByTrainer(resolvedTrainerId).catch(() => {});
+      }
+      if (resolvedClientId) {
+        // Keep client assignments synced if other records exist
+        get().fetchByClient(resolvedClientId, { includeDays: true }).catch(() => {});
+      }
+    } catch (err) {
+      const msg = toErrorMessage(err, 'Failed to unassign workout plan');
+      set({ saving: false, error: msg });
+      throw err;
+    }
+  },
+
+  removeAssignmentsForPlan: (planId) => {
+    set((state) => {
+      const removedIds = new Set(
+        Object.values(state.byId)
+          .filter((a) => a.plan_id === planId)
+          .map((a) => a.id)
+      );
+      if (removedIds.size === 0) return state;
+
+      const nextById = { ...state.byId };
+      for (const id of removedIds) {
+        delete nextById[id];
+      }
+
+      const nextIdsByClientId: Record<string, string[]> = {};
+      for (const [cid, ids] of Object.entries(state.idsByClientId)) {
+        nextIdsByClientId[cid] = ids.filter((id) => !removedIds.has(id));
+      }
+
+      return {
+        byId: nextById,
+        idsByClientId: nextIdsByClientId,
+      };
+    });
   },
 
   reset: () => set({ ...initialState }),
