@@ -12,6 +12,36 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 const STORAGE_KEY = 'spotme_theme';
 
+/**
+ * Matches `--navbar` / `--background` in `src/styles/themes/spotme.css` so
+ * installed PWAs (Android Chrome WebAPK, iOS Safari) tint the status/nav bars
+ * cleanly instead of using a bright accent color.
+ */
+export const THEME_COLORS = {
+  light: '#F5F4F0',
+  dark: '#171614',
+} as const;
+
+function syncThemeColorMeta(resolvedTheme: 'light' | 'dark') {
+  if (typeof document === 'undefined') return;
+  const color = THEME_COLORS[resolvedTheme];
+  const metas = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
+  if (metas.length === 0) {
+    const meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    meta.content = color;
+    document.head.appendChild(meta);
+    return;
+  }
+
+  const [primary, ...extras] = metas;
+  primary.removeAttribute('media');
+  primary.setAttribute('content', color);
+  for (const extra of extras) {
+    extra.remove();
+  }
+}
+
 function resolveTheme(theme: Theme): 'light' | 'dark' {
   if (theme === 'system') {
     if (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches) {
@@ -40,6 +70,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setResolved(next);
       document.documentElement.setAttribute('data-theme', 'theme-spotme');
       document.documentElement.classList.toggle('dark', next === 'dark');
+      syncThemeColorMeta(next);
     };
 
     apply();

@@ -23,8 +23,8 @@ export default defineConfig({
         short_name: 'SpotMe',
         description:
           'Personal training & workout coaching platform for trainers and clients.',
-        theme_color: '#E7480E',
-        background_color: '#F7F8FA',
+        theme_color: '#F5F4F0',
+        background_color: '#F5F4F0',
         display: 'standalone',
         orientation: 'portrait-primary',
         start_url: '/',

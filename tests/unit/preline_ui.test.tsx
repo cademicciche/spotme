@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/dialog';
 import { Alert } from '@/components/ui/feedback';
 import { Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs-switch';
-import { ThemeProvider, useTheme } from '@/hooks/useTheme';
+import { THEME_COLORS, ThemeProvider, useTheme } from '@/hooks/useTheme';
 
 function ThemeProbe() {
   const { resolvedTheme, toggleTheme } = useTheme();
@@ -106,8 +106,19 @@ describe('Preline UI kit primitives', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Heads up');
   });
 
-  it('applies Preline theme-spotme data attribute and toggles dark mode', async () => {
+  it('applies Preline theme-spotme data attribute, toggles dark mode, and syncs theme-color meta', async () => {
     const user = userEvent.setup();
+    document.head.querySelectorAll('meta[name="theme-color"]').forEach((el) => el.remove());
+    const lightMeta = document.createElement('meta');
+    lightMeta.name = 'theme-color';
+    lightMeta.content = THEME_COLORS.light;
+    lightMeta.media = '(prefers-color-scheme: light)';
+    const darkMeta = document.createElement('meta');
+    darkMeta.name = 'theme-color';
+    darkMeta.content = THEME_COLORS.dark;
+    darkMeta.media = '(prefers-color-scheme: dark)';
+    document.head.append(lightMeta, darkMeta);
+
     localStorage.setItem('spotme_theme', 'light');
     render(
       <ThemeProvider>
@@ -117,9 +128,16 @@ describe('Preline UI kit primitives', () => {
 
     expect(document.documentElement.getAttribute('data-theme')).toBe('theme-spotme');
     expect(document.documentElement.classList.contains('dark')).toBe(false);
+    let metas = document.head.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+    expect(metas).toHaveLength(1);
+    expect(metas[0].getAttribute('content')).toBe(THEME_COLORS.light);
+    expect(metas[0].hasAttribute('media')).toBe(false);
 
     await user.click(screen.getByRole('button'));
     expect(document.documentElement.classList.contains('dark')).toBe(true);
+    metas = document.head.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+    expect(metas).toHaveLength(1);
+    expect(metas[0].getAttribute('content')).toBe(THEME_COLORS.dark);
   });
 
   it('preserves top padding on standalone CardContent and only removes top padding after CardHeader', () => {
