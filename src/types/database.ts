@@ -198,6 +198,7 @@ export interface WorkoutSession {
   prescription_snapshot: Record<string, unknown>;
   started_at: string | null;
   completed_at: string | null;
+  rest_timer_ends_at?: string | null;
   duration_seconds: number | null;
   total_volume_kg: number;
   total_working_sets: number;

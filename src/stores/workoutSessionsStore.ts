@@ -125,6 +125,7 @@ interface BroadcastChannelEntry {
 }
 
 const broadcastRegistry = new Map<string, BroadcastChannelEntry>();
+const lastRestTimerBroadcastAt = new Map<string, number>();
 
 function retainBroadcastChannel(topic: string): BroadcastChannelEntry | null {
   if (typeof supabase.channel !== 'function') return null;
@@ -160,6 +161,7 @@ function retainBroadcastChannel(topic: string): BroadcastChannelEntry | null {
     'session_updated',
     'session_deleted',
     'session_changed',
+    'rest_timer_updated',
   ];
   for (const ev of wireEvents) {
     ch.on('broadcast', { event: ev }, ({ payload }) => {
@@ -311,6 +313,7 @@ interface WorkoutSessionsStoreState {
     client_id?: string;
   }) => Promise<string>;
   joinSessionBroadcast: (sessionId: string) => () => void;
+  updateSessionRestTimer: (sessionId: string, restTimerEndsAt: string | null) => Promise<void>;
   updateWorkoutSetLocal: (
     sessionId: string,
     exerciseId: string,
@@ -512,6 +515,7 @@ export const useWorkoutSessionsStore = create<WorkoutSessionsStoreState>((set, g
   },
 
   fetchSessionById: async (sessionId, opts = {}) => {
+    const fetchStartedAt = Date.now();
     if (!opts.silent) {
       set({ detailLoading: true, error: null });
     }
@@ -545,11 +549,23 @@ export const useWorkoutSessionsStore = create<WorkoutSessionsStoreState>((set, g
         session = { ...session, workout_exercises: sorted };
       }
 
-      set((state) => ({
-        byId: { ...state.byId, [session.id]: mergeSession(state.byId[session.id], session) },
-        pendingQueueCount: typeof window !== 'undefined' ? loadOfflineQueue().length : 0,
-        ...(opts.silent ? {} : { detailLoading: false }),
-      }));
+      set((state) => {
+        const prev = state.byId[session.id];
+        const lastBroadcastAt = lastRestTimerBroadcastAt.get(session.id);
+        const keepPrevRestTimer =
+          prev !== undefined &&
+          (!('rest_timer_ends_at' in session) ||
+            (lastBroadcastAt !== undefined && fetchStartedAt < lastBroadcastAt + 2000));
+        const merged = mergeSession(prev, session);
+        if (keepPrevRestTimer) {
+          merged.rest_timer_ends_at = prev.rest_timer_ends_at;
+        }
+        return {
+          byId: { ...state.byId, [session.id]: merged },
+          pendingQueueCount: typeof window !== 'undefined' ? loadOfflineQueue().length : 0,
+          ...(opts.silent ? {} : { detailLoading: false }),
+        };
+      });
       return session;
     } catch (err) {
       const msg = toErrorMessage(err, 'Failed to load workout session');
@@ -662,6 +678,47 @@ export const useWorkoutSessionsStore = create<WorkoutSessionsStoreState>((set, g
     const topic = `live-session-bc:${sessionId}`;
     retainBroadcastChannel(topic);
     return () => releaseBroadcastChannel(topic);
+  },
+
+  updateSessionRestTimer: async (sessionId, restTimerEndsAt) => {
+    const existing = get().byId[sessionId];
+    lastRestTimerBroadcastAt.set(sessionId, Date.now());
+
+    set((state) => {
+      const session = state.byId[sessionId];
+      if (!session) return state;
+      return {
+        byId: {
+          ...state.byId,
+          [sessionId]: {
+            ...session,
+            rest_timer_ends_at: restTimerEndsAt,
+          },
+        },
+      };
+    });
+
+    if (existing?.session_mode === 'trainer_led') {
+      emitBroadcast(`live-session-bc:${sessionId}`, 'rest_timer_updated', {
+        id: sessionId,
+        rest_timer_ends_at: restTimerEndsAt,
+      });
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return;
+    }
+
+    try {
+      const query = supabase.from('workout_sessions');
+      if (query && typeof query.update === 'function') {
+        await query
+          .update({ rest_timer_ends_at: restTimerEndsAt })
+          .eq('id', sessionId);
+      }
+    } catch {
+      // Non-blocking: local countdown and Realtime Broadcast remain active
+    }
   },
 
   updateWorkoutSetLocal: (sessionId, exerciseId, setId, patch) => {
@@ -877,6 +934,7 @@ export const useWorkoutSessionsStore = create<WorkoutSessionsStoreState>((set, g
         id: sessionId,
         status: 'completed',
         completed_at: completedAtIso,
+        rest_timer_ends_at: null,
         duration_seconds: summary.duration_seconds,
         total_volume_kg: summary.total_volume_kg,
         total_working_sets: summary.total_working_sets,
@@ -900,6 +958,7 @@ export const useWorkoutSessionsStore = create<WorkoutSessionsStoreState>((set, g
                   ...existing,
                   status: 'completed',
                   completed_at: completedAtIso,
+                  rest_timer_ends_at: null,
                   duration_seconds: summary.duration_seconds,
                   total_volume_kg: summary.total_volume_kg,
                   total_working_sets: summary.total_working_sets,
@@ -1225,6 +1284,15 @@ export const useWorkoutSessionsStore = create<WorkoutSessionsStoreState>((set, g
         } else if (event === 'session_deleted') {
           get().applyRealtimeSessionDelete(sessionId);
           onSessionDeleted?.();
+        } else if (event === 'rest_timer_updated') {
+          if ('rest_timer_ends_at' in payload) {
+            const rawEndsAt = (payload as { rest_timer_ends_at?: unknown }).rest_timer_ends_at;
+            lastRestTimerBroadcastAt.set(sessionId, Date.now());
+            get().applyRealtimeSessionUpdate({
+              id: sessionId,
+              rest_timer_ends_at: typeof rawEndsAt === 'string' ? rawEndsAt : null,
+            });
+          }
         } else if (event === 'session_updated') {
           if ('id' in payload) {
             get().applyRealtimeSessionUpdate(
@@ -1357,5 +1425,8 @@ export const useWorkoutSessionsStore = create<WorkoutSessionsStoreState>((set, g
     });
   },
 
-  reset: () => set(getInitialState()),
+  reset: () => {
+    lastRestTimerBroadcastAt.clear();
+    set(getInitialState());
+  },
 }));

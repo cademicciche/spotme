@@ -223,16 +223,31 @@ begin
   end;
   assert v_failed, 'Client must NOT be able to start a trainer_led session';
 
-  -- Trainer CAN start a trainer_led day and log sets
+  -- Trainer CAN start a trainer_led day, update rest timer, and log sets
   perform pg_temp.act_as('11111111-1111-4111-8111-111111111111');
   v_trainer_session_id := public.start_workout_session(v_assign_id, v_trainer_day_id, current_date);
+  update public.workout_sessions
+    set rest_timer_ends_at = now() + interval '90 seconds'
+    where id = v_trainer_session_id;
+  get diagnostics v_updated_rows = row_count;
+  assert v_updated_rows = 1, 'Trainer must be able to update rest_timer_ends_at on a trainer_led session';
+
   select id into v_trainer_set_id from public.workout_sets where session_id = v_trainer_session_id limit 1;
   update public.workout_sets set actual_weight_kg = 100, actual_reps = 5, is_completed = true where id = v_trainer_set_id;
   get diagnostics v_updated_rows = row_count;
   assert v_updated_rows = 1, 'Trainer must be able to log sets on a trainer_led session';
 
-  -- Client CAN read the live trainer_led session and sets, but CANNOT modify or complete it
+  -- Client CAN read the live trainer_led session, rest timer, and sets, but CANNOT modify or complete it
   perform pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+  select count(*) into v_visible_count
+    from public.workout_sessions
+    where id = v_trainer_session_id and rest_timer_ends_at is not null;
+  assert v_visible_count = 1, 'Client must be able to read rest_timer_ends_at on a trainer_led session';
+
+  update public.workout_sessions set rest_timer_ends_at = null where id = v_trainer_session_id;
+  get diagnostics v_updated_rows = row_count;
+  assert v_updated_rows = 0, 'Client must NOT be able to modify or skip rest_timer_ends_at on a trainer_led session';
+
   select count(*) into v_visible_count from public.workout_sets where session_id = v_trainer_session_id and is_completed = true;
   assert v_visible_count = 1, 'Client must be able to see live updates on a trainer_led session';
 

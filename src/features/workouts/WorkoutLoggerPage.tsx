@@ -51,6 +51,7 @@ import {
   kgToDisplay,
 } from '@/lib/units';
 import { canUserDeleteSession, canUserLogSession, getSessionMode } from '@/lib/sessionMode';
+import { playRestCompleteDing, unlockRestTimerAudio } from '@/lib/restTimerAudio';
 import {
   useWorkoutSessionsStore,
   type CompletionSummary,
@@ -104,6 +105,7 @@ export function WorkoutLoggerPage() {
   const deleteUnfinishedSession = useWorkoutSessionsStore((s) => s.deleteUnfinishedSession);
   const subscribeToSession = useWorkoutSessionsStore((s) => s.subscribeToSession);
   const joinSessionBroadcast = useWorkoutSessionsStore((s) => s.joinSessionBroadcast);
+  const updateSessionRestTimer = useWorkoutSessionsStore((s) => s.updateSessionRestTimer);
 
   const exercises = session?.workout_exercises ?? EMPTY_EXERCISES;
   const userRole = profile?.role ?? null;
@@ -131,9 +133,10 @@ export function WorkoutLoggerPage() {
 
   // Elapsed workout timer
   const [elapsedSec, setElapsedSec] = useState(0);
-  // Rest countdown timer
+  // Rest countdown timer (synced via session.rest_timer_ends_at)
   const [restRemainingSec, setRestRemainingSec] = useState<number>(0);
   const [restTotalSec, setRestTotalSec] = useState<number>(90);
+  const completedRestEndsAtRef = useRef<number | null>(null);
 
   const [finishModalOpen, setFinishModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -266,20 +269,88 @@ export function WorkoutLoggerPage() {
     return () => window.clearInterval(id);
   }, [session?.started_at, session?.status, summary]);
 
-  // Rest countdown timer
+  // Unlock Web Audio on first user interaction so rest-complete chime plays reliably
   useEffect(() => {
-    if (restRemainingSec <= 0) return;
+    const unlock = () => unlockRestTimerAudio();
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  const shouldShowRestTimer = canLog || isTrainerLed;
+  const restEndsAtMs = useMemo(() => {
+    if (
+      !shouldShowRestTimer ||
+      !session?.rest_timer_ends_at ||
+      summary ||
+      session.status === 'completed'
+    ) {
+      return null;
+    }
+    const ms = new Date(session.rest_timer_ends_at).getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }, [shouldShowRestTimer, session?.rest_timer_ends_at, session?.status, summary]);
+
+  const startRestTimer = useCallback(
+    (seconds: number) => {
+      if (!sessionId || !canLog || seconds <= 0) return;
+      unlockRestTimerAudio();
+      setRestTotalSec(seconds);
+      const endsAtIso = new Date(Date.now() + seconds * 1000).toISOString();
+      updateSessionRestTimer(sessionId, endsAtIso);
+    },
+    [sessionId, canLog, updateSessionRestTimer]
+  );
+
+  const extendRestTimer = useCallback(
+    (deltaSeconds: number) => {
+      if (!sessionId || !canLog || deltaSeconds <= 0) return;
+      unlockRestTimerAudio();
+      const baseMs = Math.max(Date.now(), restEndsAtMs ?? Date.now());
+      const endsAtIso = new Date(baseMs + deltaSeconds * 1000).toISOString();
+      updateSessionRestTimer(sessionId, endsAtIso);
+    },
+    [sessionId, canLog, restEndsAtMs, updateSessionRestTimer]
+  );
+
+  const skipRestTimer = useCallback(() => {
+    if (!sessionId || !canLog) return;
+    updateSessionRestTimer(sessionId, null);
+  }, [sessionId, canLog, updateSessionRestTimer]);
+
+  // Drift-free rest countdown timer with completion ding
+  useEffect(() => {
+    if (restEndsAtMs === null) {
+      setRestRemainingSec(0);
+      return;
+    }
+
+    const initialRemaining = Math.max(0, Math.ceil((restEndsAtMs - Date.now()) / 1000));
+    if (initialRemaining <= 0) {
+      setRestRemainingSec(0);
+      return;
+    }
+
+    setRestRemainingSec(initialRemaining);
+
     const id = window.setInterval(() => {
-      setRestRemainingSec((prev) => {
-        if (prev <= 1) {
+      const remaining = Math.max(0, Math.ceil((restEndsAtMs - Date.now()) / 1000));
+      setRestRemainingSec(remaining);
+      if (remaining <= 0) {
+        window.clearInterval(id);
+        if (completedRestEndsAtRef.current !== restEndsAtMs) {
+          completedRestEndsAtRef.current = restEndsAtMs;
+          playRestCompleteDing();
           toast.info('Rest complete — ready for your next set!');
-          return 0;
         }
-        return prev - 1;
-      });
-    }, 1000);
+      }
+    }, 250);
+
     return () => window.clearInterval(id);
-  }, [restRemainingSec]);
+  }, [restEndsAtMs]);
 
   // Retry offline queue automatically when connectivity returns (interactive loggers only)
   const syncPendingQueue = useCallback(async () => {
@@ -366,8 +437,7 @@ export function WorkoutLoggerPage() {
     );
 
     if (nextDone && ex.prescribed_rest_seconds > 0) {
-      setRestTotalSec(ex.prescribed_rest_seconds);
-      setRestRemainingSec(ex.prescribed_rest_seconds);
+      startRestTimer(ex.prescribed_rest_seconds);
     }
   };
 
@@ -680,6 +750,42 @@ export function WorkoutLoggerPage() {
               </p>
             </div>
           </div>
+
+          {isTrainerLed && restRemainingSec > 0 && (
+            <div
+              role="status"
+              aria-live="off"
+              aria-label="Rest timer"
+              className={`mt-3 flex items-center justify-between bg-primary text-primary-foreground shadow-sm ${
+                isMobile ? 'rounded-2xl px-4 py-3' : 'rounded-xl px-3.5 py-2.5'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <Timer className={isMobile ? 'size-5 shrink-0' : 'h-4 w-4 shrink-0'} />
+                <div>
+                  <p
+                    className={
+                      isMobile
+                        ? 'text-[10px] font-bold uppercase tracking-widest opacity-85'
+                        : 'text-xs font-semibold opacity-90'
+                    }
+                  >
+                    Rest Timer
+                  </p>
+                  {isMobile && (
+                    <p className="font-display text-2xl font-black italic leading-none tabular-nums">
+                      {formatDuration(restRemainingSec)}
+                    </p>
+                  )}
+                </div>
+              </div>
+              {!isMobile && (
+                <span className="font-mono text-base font-extrabold tabular-nums">
+                  {formatDuration(restRemainingSec)}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Read-Only Exercise & Set Progress Cards */}
@@ -877,11 +983,7 @@ export function WorkoutLoggerPage() {
               <button
                 type="button"
                 aria-label="Start rest timer"
-                onClick={() => {
-                  const sec = restTotalSec || 90;
-                  setRestTotalSec(sec);
-                  setRestRemainingSec(sec);
-                }}
+                onClick={() => startRestTimer(restTotalSec || 90)}
                 className="inline-flex size-12 items-center justify-center rounded-2xl bg-surface text-foreground active:bg-surface-hover cursor-pointer"
               >
                 <Timer className="size-5.5" />
@@ -915,7 +1017,12 @@ export function WorkoutLoggerPage() {
 
           {/* Active Rest Countdown Banner */}
           {restRemainingSec > 0 && (
-            <div className="mt-3 flex items-center justify-between rounded-2xl bg-primary px-4 py-3 text-primary-foreground shadow-sm">
+            <div
+              role="status"
+              aria-live="off"
+              aria-label="Rest timer"
+              className="mt-3 flex items-center justify-between rounded-2xl bg-primary px-4 py-3 text-primary-foreground shadow-sm"
+            >
               <div className="flex items-center gap-2.5">
                 <Timer className="size-5" />
                 <div>
@@ -930,14 +1037,14 @@ export function WorkoutLoggerPage() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setRestRemainingSec((s) => s + 15)}
+                  onClick={() => extendRestTimer(15)}
                   className="min-h-11 rounded-xl bg-white/20 px-4 text-sm font-extrabold active:bg-white/30 cursor-pointer"
                 >
                   +15s
                 </button>
                 <button
                   type="button"
-                  onClick={() => setRestRemainingSec(0)}
+                  onClick={skipRestTimer}
                   className="min-h-11 rounded-xl bg-white/20 px-4 text-sm font-extrabold active:bg-white/30 cursor-pointer"
                 >
                   Skip
@@ -1313,11 +1420,7 @@ export function WorkoutLoggerPage() {
                           type="button"
                           variant="outline"
                           size="sm"
-                          onClick={() => {
-                            const sec = ex.prescribed_rest_seconds || 90;
-                            setRestTotalSec(sec);
-                            setRestRemainingSec(sec);
-                          }}
+                          onClick={() => startRestTimer(ex.prescribed_rest_seconds || 90)}
                         >
                           <Timer className="size-4" /> {ex.prescribed_rest_seconds || restTotalSec}s
                         </Button>
@@ -1545,25 +1648,30 @@ export function WorkoutLoggerPage() {
 
         {/* Rest Timer Banner */}
         {restRemainingSec > 0 && (
-          <div className="mt-2.5 flex items-center justify-between rounded-xl bg-primary px-3.5 py-2 text-white">
+          <div
+            role="status"
+            aria-live="off"
+            aria-label="Rest timer"
+            className="mt-2.5 flex items-center justify-between rounded-xl bg-primary px-3.5 py-2 text-white"
+          >
             <div className="flex items-center gap-2">
               <Timer className="h-4 w-4" />
               <span className="text-xs font-semibold">Rest Timer</span>
-              <span className="font-mono text-base font-extrabold">
+              <span className="font-mono text-base font-extrabold tabular-nums">
                 {formatDuration(restRemainingSec)}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setRestRemainingSec((s) => s + 15)}
+                onClick={() => extendRestTimer(15)}
                 className="rounded-lg bg-white/20 px-2 py-1 text-xs font-bold hover:bg-white/30 cursor-pointer mobile:min-h-11 mobile:rounded-xl mobile:px-3.5 mobile:text-sm"
               >
                 +15s
               </button>
               <button
                 type="button"
-                onClick={() => setRestRemainingSec(0)}
+                onClick={skipRestTimer}
                 className="rounded-lg bg-white/20 px-2 py-1 text-xs font-bold hover:bg-white/30 cursor-pointer mobile:min-h-11 mobile:rounded-xl mobile:px-3.5 mobile:text-sm"
               >
                 Skip
@@ -1846,11 +1954,7 @@ export function WorkoutLoggerPage() {
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => {
-                      const sec = ex.prescribed_rest_seconds || 90;
-                      setRestTotalSec(sec);
-                      setRestRemainingSec(sec);
-                    }}
+                    onClick={() => startRestTimer(ex.prescribed_rest_seconds || 90)}
                   >
                     <Timer className="h-3.5 w-3.5" /> Rest ({ex.prescribed_rest_seconds || restTotalSec}s)
                   </Button>
