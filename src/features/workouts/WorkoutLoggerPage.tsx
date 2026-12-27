@@ -9,10 +9,13 @@ import {
   Cloud,
   CloudOff,
   Dumbbell,
+  Eye,
   Loader2,
+  Lock,
   Minus,
   Pause,
   Plus,
+  Radio,
   RefreshCw,
   SkipForward,
   Square,
@@ -39,13 +42,19 @@ import { loadOfflineQueue } from '@/lib/offlineQueue';
 import {
   calculateWorkingVolumeKg,
   displayToKg,
+  formatDistance,
   formatDuration,
   formatRepRange,
   formatVolume,
   formatWeight,
   kgToDisplay,
 } from '@/lib/units';
-import { useWorkoutSessionsStore, type CompletionSummary } from '@/stores';
+import { canUserLogSession, getSessionMode } from '@/lib/sessionMode';
+import {
+  useWorkoutSessionsStore,
+  type CompletionSummary,
+  type RealtimeConnectionStatus,
+} from '@/stores';
 import type { WorkoutExercise, WorkoutSet } from '@/types/database';
 import { toast } from 'sonner';
 
@@ -91,11 +100,31 @@ export function WorkoutLoggerPage() {
   const syncOfflineQueue = useWorkoutSessionsStore((s) => s.syncOfflineQueue);
   const setSyncState = useWorkoutSessionsStore((s) => s.setSyncState);
   const completeWorkoutSession = useWorkoutSessionsStore((s) => s.completeWorkoutSession);
+  const subscribeToSession = useWorkoutSessionsStore((s) => s.subscribeToSession);
+  const joinSessionBroadcast = useWorkoutSessionsStore((s) => s.joinSessionBroadcast);
 
   const exercises = session?.workout_exercises ?? EMPTY_EXERCISES;
+  const userRole = profile?.role ?? null;
+  const isTrainerViewer = userRole === 'trainer';
+  const sessionMode = getSessionMode(session);
+  const isTrainerLed = sessionMode === 'trainer_led';
+  const canLog = canUserLogSession(session, userRole);
+  const isReadOnlyViewer = Boolean(session) && !canLog;
+  const backToListPath = isTrainerViewer
+    ? session?.client_id
+      ? `/trainer/clients/${session.client_id}`
+      : '/trainer/clients'
+    : '/client/workouts';
+  const backToHomePath = isTrainerViewer
+    ? session?.client_id
+      ? `/trainer/clients/${session.client_id}`
+      : '/trainer'
+    : '/client';
 
   const [sessionNotes, setSessionNotes] = useState('');
   const [notesHydratedForId, setNotesHydratedForId] = useState<string | null>(null);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeConnectionStatus>('connecting');
+  const [manualRefreshing, setManualRefreshing] = useState(false);
 
   // Elapsed workout timer
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -123,8 +152,69 @@ export function WorkoutLoggerPage() {
 
   useEffect(() => {
     if (!sessionId) return;
-    fetchSessionById(sessionId, { applyOfflineOverlay: true }).catch(() => {});
+    fetchSessionById(sessionId, { applyOfflineOverlay: false }).catch(() => {});
   }, [sessionId, fetchSessionById]);
+
+  // Overlay offline edits only when this user is allowed to log this session
+  useEffect(() => {
+    if (!sessionId || !canLog) return;
+    if (loadOfflineQueue().some((q) => q.sessionId === sessionId)) {
+      fetchSessionById(sessionId, { applyOfflineOverlay: true }).catch(() => {});
+    }
+  }, [sessionId, canLog, fetchSessionById]);
+
+  // Keep trainer broadcast channel pre-warmed while actively leading a trainer-led session
+  useEffect(() => {
+    if (!sessionId || !canLog || !isTrainerLed) return;
+    return joinSessionBroadcast(sessionId);
+  }, [sessionId, canLog, isTrainerLed, joinSessionBroadcast]);
+
+  // Live Realtime subscription for read-only viewers (e.g., client watching a trainer-led session)
+  useEffect(() => {
+    if (!sessionId || !isReadOnlyViewer) return;
+    const unsubscribe = subscribeToSession(sessionId, (status) => {
+      setRealtimeStatus(status);
+      if (status === 'live') {
+        // Catch up any edits that landed right before subscription connected
+        fetchSessionById(sessionId, { applyOfflineOverlay: false, silent: true }).catch(() => {});
+      }
+    });
+    return unsubscribe;
+  }, [sessionId, isReadOnlyViewer, subscribeToSession, fetchSessionById]);
+
+  // Continuous silent safety-net sync + focus/visibility refresh for live read-only sessions
+  useEffect(() => {
+    if (!sessionId || !isReadOnlyViewer || session?.status === 'completed') {
+      return;
+    }
+    const silentSync = () => {
+      fetchSessionById(sessionId, { applyOfflineOverlay: false, silent: true }).catch(() => {});
+    };
+    const intervalMs = realtimeStatus === 'live' ? 3_500 : 2_500;
+    const id = window.setInterval(silentSync, intervalMs);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') silentSync();
+    };
+    window.addEventListener('focus', silentSync);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', silentSync);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [sessionId, isReadOnlyViewer, session?.status, realtimeStatus, fetchSessionById]);
+
+  const handleManualLiveRefresh = async () => {
+    if (!sessionId) return;
+    setManualRefreshing(true);
+    try {
+      await fetchSessionById(sessionId, { applyOfflineOverlay: false });
+    } catch {
+      // handled in store
+    } finally {
+      setManualRefreshing(false);
+    }
+  };
 
   useEffect(() => {
     if (session && notesHydratedForId !== session.id) {
@@ -143,25 +233,27 @@ export function WorkoutLoggerPage() {
   );
   const exerciseIdsKey = exerciseIds.join(',');
 
+  const targetClientId = session?.client_id ?? profile?.id ?? null;
+
   useEffect(() => {
-    if (!profile?.id || !sessionId || !exerciseIdsKey) return;
+    if (!targetClientId || !sessionId || !exerciseIdsKey) return;
     fetchPreviousExercisePerformance({
-      clientId: profile.id,
+      clientId: targetClientId,
       sessionId,
       exerciseIds: exerciseIdsKey.split(','),
       unit,
     }).catch(() => {});
-  }, [profile?.id, sessionId, exerciseIdsKey, unit, fetchPreviousExercisePerformance]);
+  }, [targetClientId, sessionId, exerciseIdsKey, unit, fetchPreviousExercisePerformance]);
 
   // Elapsed timer
   useEffect(() => {
-    if (!session?.started_at || summary) return;
+    if (!session?.started_at || summary || session.status === 'completed') return;
     const startMs = new Date(session.started_at).getTime();
     const tick = () => setElapsedSec(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, [session?.started_at, summary]);
+  }, [session?.started_at, session?.status, summary]);
 
   // Rest countdown timer
   useEffect(() => {
@@ -178,16 +270,17 @@ export function WorkoutLoggerPage() {
     return () => window.clearInterval(id);
   }, [restRemainingSec]);
 
-  // Retry offline queue automatically when connectivity returns
+  // Retry offline queue automatically when connectivity returns (interactive loggers only)
   const syncPendingQueue = useCallback(async () => {
-    if (loadOfflineQueue().length === 0) return;
+    if (!canLog || loadOfflineQueue().length === 0) return;
     const res = await syncOfflineQueue();
     if (res.synced > 0 && res.remaining === 0) {
       toast.success(`Synced ${res.synced} offline edit${res.synced === 1 ? '' : 's'}`);
     }
-  }, [syncOfflineQueue]);
+  }, [canLog, syncOfflineQueue]);
 
   useEffect(() => {
+    if (!canLog) return;
     const onOnline = () => {
       syncPendingQueue();
     };
@@ -203,7 +296,7 @@ export function WorkoutLoggerPage() {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
-  }, [syncPendingQueue, setSyncState]);
+  }, [canLog, syncPendingQueue, setSyncState]);
 
   const updateSetField = (
     exId: string,
@@ -211,7 +304,7 @@ export function WorkoutLoggerPage() {
     patch: Partial<WorkoutSet>,
     immediate = false
   ) => {
-    if (!sessionId) return;
+    if (!sessionId || !canLog) return;
     updateWorkoutSetLocal(sessionId, exId, setId, patch);
 
     if (immediate) {
@@ -227,6 +320,7 @@ export function WorkoutLoggerPage() {
   };
 
   const toggleSetComplete = (ex: WorkoutExercise, set: WorkoutSet) => {
+    if (!canLog) return;
     const nextDone = !set.is_completed;
     // Prefill prescribed defaults if client taps complete without typing
     const weightKg =
@@ -267,7 +361,7 @@ export function WorkoutLoggerPage() {
   };
 
   const addExtraSet = async (ex: WorkoutExercise) => {
-    if (!sessionId) return;
+    if (!sessionId || !canLog) return;
     try {
       await addWorkoutSet(sessionId, ex);
     } catch (err) {
@@ -276,7 +370,7 @@ export function WorkoutLoggerPage() {
   };
 
   const toggleSkipExercise = async (ex: WorkoutExercise) => {
-    if (!sessionId) return;
+    if (!sessionId || !canLog) return;
     try {
       await toggleSkipWorkoutExercise(sessionId, ex.id, !ex.is_skipped);
     } catch (err) {
@@ -296,7 +390,7 @@ export function WorkoutLoggerPage() {
   );
 
   const handleCompleteWorkout = async () => {
-    if (!sessionId) return;
+    if (!sessionId || !canLog) return;
     try {
       const result = await completeWorkoutSession(sessionId, sessionNotes);
       setFinishModalOpen(false);
@@ -321,12 +415,26 @@ export function WorkoutLoggerPage() {
       <ErrorState
         title="Workout session not found"
         message={error ?? undefined}
-        onRetry={() => sessionId && fetchSessionById(sessionId, { applyOfflineOverlay: true })}
+        onRetry={() => sessionId && fetchSessionById(sessionId, { applyOfflineOverlay: false })}
       />
     );
   }
 
-  if (summary) {
+  // Show completion summary either right after finishing OR when a live-watched session finishes
+  const effectiveSummary: CompletionSummary | null =
+    summary ??
+    (session.status === 'completed'
+      ? {
+          session_id: session.id,
+          duration_seconds: session.duration_seconds ?? elapsedSec,
+          total_volume_kg: session.total_volume_kg,
+          total_working_sets: session.total_working_sets,
+          total_reps: session.total_reps,
+          pr_count: allSets.filter((s) => s.is_pr).length,
+        }
+      : null);
+
+  if (effectiveSummary) {
     return (
       <Card className="mx-auto max-w-lg border-primary/30">
         <CardContent className="space-y-6 p-6 text-center">
@@ -334,55 +442,292 @@ export function WorkoutLoggerPage() {
             <Trophy className="h-8 w-8" />
           </div>
           <div>
-            <Badge variant="success" className="mb-2">
-              Workout Complete
-            </Badge>
+            <div className="mb-2 flex items-center justify-center gap-2">
+              <Badge variant="success">Workout Complete</Badge>
+              {isTrainerLed && <Badge variant="navy">Trainer-led</Badge>}
+            </div>
             <h1 className="text-2xl font-extrabold">{session.title}</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Great work! Your trainer has been notified and can now review your sets.
+              {isTrainerViewer
+                ? `Great session! ${session.client?.full_name ?? 'Your client'} has been notified and can review the logged sets.`
+                : isTrainerLed
+                  ? 'Your trainer has completed this session. Review your full breakdown below.'
+                  : 'Great work! Your trainer has been notified and can now review your sets.'}
             </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-left">
             <div className="rounded-xl bg-muted p-3.5">
               <p className="text-xs text-muted-foreground">Duration</p>
-              <p className="text-lg font-extrabold">{formatDuration(summary.duration_seconds)}</p>
+              <p className="text-lg font-extrabold">
+                {formatDuration(effectiveSummary.duration_seconds)}
+              </p>
             </div>
             <div className="rounded-xl bg-muted p-3.5">
               <p className="text-xs text-muted-foreground">Working Volume</p>
               <p className="text-lg font-extrabold">
-                {formatVolume(summary.total_volume_kg, unit)}
+                {formatVolume(effectiveSummary.total_volume_kg, unit)}
               </p>
             </div>
             <div className="rounded-xl bg-muted p-3.5">
               <p className="text-xs text-muted-foreground">Completed Sets / Reps</p>
               <p className="text-lg font-extrabold">
-                {summary.total_working_sets} sets • {summary.total_reps} reps
+                {effectiveSummary.total_working_sets} sets • {effectiveSummary.total_reps} reps
               </p>
             </div>
             <div className="rounded-xl bg-primary-soft p-3.5">
               <p className="text-xs text-primary">Personal Records</p>
               <p className="text-lg font-extrabold text-primary">
-                {summary.pr_count} new PR{summary.pr_count === 1 ? '' : 's'}
+                {effectiveSummary.pr_count} new PR{effectiveSummary.pr_count === 1 ? '' : 's'}
               </p>
             </div>
           </div>
 
           <div className="flex flex-col gap-2 sm:flex-row">
-            <Button className="flex-1" size="lg" onClick={() => navigate('/client')}>
-              Back to Home
+            <Button className="flex-1" size="lg" onClick={() => navigate(backToHomePath)}>
+              {isTrainerViewer ? 'Back to Client' : 'Back to Home'}
             </Button>
             <Button
               variant="outline"
               size="lg"
               className="flex-1"
-              onClick={() => navigate(`/client/workouts/history/${summary.session_id}`)}
+              onClick={() =>
+                navigate(
+                  isTrainerViewer
+                    ? `/trainer/clients/${session.client_id}?session=${effectiveSummary.session_id}`
+                    : `/client/workouts/history/${effectiveSummary.session_id}`
+                )
+              }
             >
               View Breakdown
             </Button>
           </div>
         </CardContent>
       </Card>
+    );
+  }
+
+  // Dedicated Live Read-Only View (client watching a trainer-led session, or trainer viewing a client-only session)
+  if (isReadOnlyViewer) {
+    const totalWorkingSets = exercises
+      .filter((e) => !e.is_skipped)
+      .flatMap((e) => e.workout_sets ?? [])
+      .filter((s) => s.set_type === 'working').length;
+    const completedWorkingSets = Math.max(0, totalWorkingSets - incompleteWorkingSets);
+
+    return (
+      <div className={`space-y-4 pb-10 ${isMobile ? 'px-4 pt-3' : ''}`}>
+        {/* Sticky Live Read-Only Header */}
+        <div className="sticky top-0 z-20 -mx-4 border-b border-navbar-line bg-navbar/95 px-4 py-3 backdrop-blur-md sm:mx-0 sm:rounded-xl sm:border sm:shadow-2xs safe-top">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                asChild
+                aria-label="Back to workouts"
+              >
+                <Link to={backToListPath}>
+                  <ArrowLeft className="h-4 w-4" />
+                </Link>
+              </Button>
+              <div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h1 className="text-base font-extrabold leading-tight text-foreground">
+                    {session.title}
+                  </h1>
+                  <Badge variant={isTrainerLed ? 'navy' : 'outline'}>
+                    {isTrainerLed ? 'Trainer-led' : 'Client-only'}
+                  </Badge>
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  {session.started_at && (
+                    <>
+                      <span className="font-mono font-semibold text-foreground">
+                        {formatHeroClock(elapsedSec)}
+                      </span>
+                      <span>•</span>
+                    </>
+                  )}
+                  <span>{formatVolume(liveVolumeKg, unit)}</span>
+                  <span>•</span>
+                  <span>
+                    {completedWorkingSets}/{totalWorkingSets} working sets
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span
+                aria-label="Live update status"
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                  realtimeStatus === 'live'
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                    : 'border-layer-line bg-surface text-muted-foreground'
+                }`}
+              >
+                <Radio
+                  className={`h-3 w-3 ${realtimeStatus === 'live' ? 'animate-pulse text-emerald-600' : ''}`}
+                />
+                {realtimeStatus === 'live'
+                  ? 'Live'
+                  : realtimeStatus === 'connecting'
+                    ? 'Connecting...'
+                    : 'Auto-syncing'}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={manualRefreshing}
+                onClick={handleManualLiveRefresh}
+                aria-label="Refresh live session"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${manualRefreshing ? 'animate-spin' : ''}`} />
+                Refresh
+              </Button>
+            </div>
+          </div>
+
+          <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-primary/25 bg-primary/10 px-3.5 py-2.5 text-xs text-foreground">
+            {isTrainerLed ? (
+              <Eye className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            ) : (
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            )}
+            <div>
+              <p className="font-bold">
+                {isTrainerLed
+                  ? session.status === 'not_started'
+                    ? 'Waiting for your trainer to start this session'
+                    : 'Live Trainer-Led Session (Read-only)'
+                  : 'Client-Only Session (Read-only)'}
+              </p>
+              <p className="mt-0.5 text-muted-foreground">
+                {isTrainerLed
+                  ? `${session.trainer?.full_name ?? 'Your trainer'} is leading and logging this workout. Sets and updates appear here automatically — you cannot edit or log data.`
+                  : 'This session is marked client-only. Only the client can start and log sets.'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Read-Only Exercise & Set Progress Cards */}
+        <div className="space-y-3">
+          {exercises.map((ex) => {
+            const exSets = ex.workout_sets ?? [];
+            const doneCount = exSets.filter((s) => s.is_completed).length;
+
+            return (
+              <Card key={ex.id} className={ex.is_skipped ? 'opacity-60' : undefined}>
+                <CardHeader className="pb-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {ex.superset_group && (
+                          <Badge variant="default">Superset {ex.superset_group}</Badge>
+                        )}
+                        <CardTitle className="text-base">{ex.exercise_name}</CardTitle>
+                        {ex.is_skipped && <Badge variant="warning">Skipped</Badge>}
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Target: {ex.prescribed_sets}×
+                        {formatRepRange(ex.prescribed_rep_min, ex.prescribed_rep_max)}
+                        {ex.prescribed_weight_kg
+                          ? ` @ ${formatWeight(ex.prescribed_weight_kg, unit)}`
+                          : ''}
+                        {ex.prescribed_rest_seconds ? ` • ${ex.prescribed_rest_seconds}s rest` : ''}
+                        {ex.prescribed_tempo ? ` • Tempo ${ex.prescribed_tempo}` : ''}
+                      </p>
+                      {ex.prescribed_notes && (
+                        <p className="mt-1.5 rounded-lg bg-muted/70 px-2.5 py-1.5 text-xs text-foreground">
+                          Coach cue: {ex.prescribed_notes}
+                        </p>
+                      )}
+                    </div>
+                    <Badge variant={doneCount === exSets.length && exSets.length > 0 ? 'success' : 'outline'}>
+                      {doneCount}/{exSets.length} done
+                    </Badge>
+                  </div>
+                </CardHeader>
+
+                {!ex.is_skipped && (
+                  <CardContent className="space-y-2">
+                    {exSets.map((set) => {
+                      const targetSummary =
+                        ex.measurement_type === 'duration'
+                          ? formatDuration(set.prescribed_duration_sec)
+                          : ex.measurement_type === 'distance_duration'
+                            ? `${formatDistance(set.prescribed_distance_m, unit)} · ${formatDuration(set.prescribed_duration_sec)}`
+                            : `${set.prescribed_weight_kg != null ? formatWeight(set.prescribed_weight_kg, unit) : 'BW'} × ${set.prescribed_reps ?? '—'}`;
+
+                      const hasActual =
+                        set.actual_weight_kg != null ||
+                        set.actual_reps != null ||
+                        set.actual_duration_sec != null ||
+                        set.actual_distance_m != null;
+
+                      const actualSummary = !hasActual
+                        ? '—'
+                        : ex.measurement_type === 'duration'
+                          ? formatDuration(set.actual_duration_sec)
+                          : ex.measurement_type === 'distance_duration'
+                            ? `${formatDistance(set.actual_distance_m, unit)} · ${formatDuration(set.actual_duration_sec)}`
+                            : `${set.actual_weight_kg != null ? formatWeight(set.actual_weight_kg, unit) : 'BW'} × ${set.actual_reps ?? '—'}`;
+
+                      return (
+                        <div
+                          key={set.id}
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs transition-colors ${
+                            set.is_completed
+                              ? 'border-emerald-500/40 bg-emerald-500/10'
+                              : 'border-layer-line bg-background-1/60'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <span className="font-extrabold text-foreground">
+                              {set.set_type === 'warmup' ? 'Warmup' : `Set #${set.set_number}`}
+                            </span>
+                            <span className="text-muted-foreground">Target: {targetSummary}</span>
+                          </div>
+
+                          <div className="flex items-center gap-2.5">
+                            <span className="font-bold text-foreground">{actualSummary}</span>
+                            {set.rpe != null && (
+                              <span className="text-muted-foreground">RPE {set.rpe}</span>
+                            )}
+                            <Badge variant={set.is_completed ? 'success' : 'outline'}>
+                              {set.is_completed ? (
+                                <span className="inline-flex items-center gap-1">
+                                  <Check className="h-3 w-3" /> Done
+                                </span>
+                              ) : (
+                                'Pending'
+                              )}
+                            </Badge>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </CardContent>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+
+        {session.client_notes && (
+          <Card>
+            <CardContent className="p-4">
+              <p className="text-xs font-semibold text-muted-foreground">Session notes</p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">
+                {session.client_notes}
+              </p>
+            </CardContent>
+          </Card>
+        )}
+      </div>
     );
   }
 
@@ -414,8 +759,12 @@ export function WorkoutLoggerPage() {
             <button
               type="button"
               onClick={() => {
-                toast.info('Workout paused — resume anytime from Home or Workouts');
-                navigate('/client/workouts');
+                toast.info(
+                  isTrainerViewer
+                    ? 'Session paused — resume anytime from the client profile'
+                    : 'Workout paused — resume anytime from Home or Workouts'
+                );
+                navigate(backToListPath);
               }}
               aria-label="Pause and exit to workouts"
               className="inline-flex size-12 items-center justify-center rounded-2xl text-primary active:bg-surface cursor-pointer"
@@ -528,7 +877,14 @@ export function WorkoutLoggerPage() {
 
         {/* Full-Bleed Workout Section Bar (Screenshot 1 "Warm-Up | +3 Minutes" style) */}
         <div className="flex items-center justify-between gap-2 border-y border-line-2 bg-surface/80 px-4 py-3">
-          <span className="truncate text-lg font-extrabold text-foreground">{session.title}</span>
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-lg font-extrabold text-foreground">{session.title}</span>
+            {isTrainerLed && (
+              <Badge variant="navy" className="shrink-0">
+                Trainer-led
+              </Badge>
+            )}
+          </div>
           <span className="shrink-0 text-sm font-extrabold text-primary">
             {completedWorkingSets}/{totalWorkingSets} Sets
           </span>
@@ -921,7 +1277,7 @@ export function WorkoutLoggerPage() {
               htmlFor="session-notes"
               className="mb-2 block text-xs font-bold uppercase tracking-widest text-muted-foreground-1"
             >
-              Workout Notes for Trainer
+              {isTrainerViewer ? 'Session Notes (Visible to Client)' : 'Workout Notes for Trainer'}
             </label>
             <Textarea
               id="session-notes"
@@ -939,8 +1295,12 @@ export function WorkoutLoggerPage() {
             <button
               type="button"
               onClick={() => {
-                toast.info('Workout paused — resume anytime from Home or Workouts');
-                navigate('/client');
+                toast.info(
+                  isTrainerViewer
+                    ? 'Session paused — resume anytime from the client profile'
+                    : 'Workout paused — resume anytime from Home or Workouts'
+                );
+                navigate(backToHomePath);
               }}
               className="inline-flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-2xl px-4 text-xs font-bold text-muted-foreground-1 active:bg-surface cursor-pointer"
             >
@@ -1008,15 +1368,26 @@ export function WorkoutLoggerPage() {
               aria-label="Pause and exit to workouts"
               title="Pause and exit — progress is autosaved"
             >
-              <Link to="/client/workouts">
+              <Link to={backToListPath}>
                 <ArrowLeft className="h-4 w-4" />
               </Link>
             </Button>
             <div>
-              <h1 className="text-base font-extrabold leading-tight">
-                {session.title}
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-base font-extrabold leading-tight">
+                  {session.title}
+                </h1>
+                {isTrainerLed && <Badge variant="navy">Trainer-led</Badge>}
+              </div>
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                {isTrainerViewer && session.client?.full_name && (
+                  <>
+                    <span className="font-semibold text-foreground">
+                      {session.client.full_name}
+                    </span>
+                    <span>•</span>
+                  </>
+                )}
                 <span className="font-mono font-semibold text-foreground">
                   {formatDuration(elapsedSec)}
                 </span>
@@ -1398,7 +1769,9 @@ export function WorkoutLoggerPage() {
         <CardContent className="space-y-4 p-4">
           <div className="space-y-1.5">
             <label htmlFor="session-notes" className="text-xs font-semibold text-muted-foreground">
-              Workout notes for your trainer (optional)
+              {isTrainerViewer
+                ? 'Session notes (visible to client, optional)'
+                : 'Workout notes for your trainer (optional)'}
             </label>
             <Textarea
               id="session-notes"
@@ -1414,8 +1787,12 @@ export function WorkoutLoggerPage() {
               className="flex-1"
               size="lg"
               onClick={() => {
-                toast.info('Workout paused — resume anytime from Home or Workouts');
-                navigate('/client');
+                toast.info(
+                  isTrainerViewer
+                    ? 'Session paused — resume anytime from the client profile'
+                    : 'Workout paused — resume anytime from Home or Workouts'
+                );
+                navigate(backToHomePath);
               }}
             >
               <Pause className="h-4 w-4" /> Pause &amp; Exit

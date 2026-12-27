@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { supabase } from '@/lib/supabase';
-import type { PlanAssignment } from '@/types/database';
+import type { PlanAssignment, SessionMode } from '@/types/database';
 import {
   indexById,
   toErrorMessage,
@@ -27,6 +27,11 @@ interface PlanAssignmentsStoreState {
     notes?: string;
     day_overrides?: Record<string, unknown>;
   }) => Promise<string>;
+  setPlanDaySessionMode: (params: {
+    assignmentId: string;
+    planDayId: string;
+    sessionMode: SessionMode;
+  }) => Promise<void>;
   reset: () => void;
 }
 
@@ -114,6 +119,52 @@ export const usePlanAssignmentsStore = create<PlanAssignmentsStoreState>((set, g
       return data as string;
     } catch (err) {
       const msg = toErrorMessage(err, 'Failed to assign workout plan');
+      set({ saving: false, error: msg });
+      throw err;
+    }
+  },
+
+  setPlanDaySessionMode: async ({ assignmentId, planDayId, sessionMode }) => {
+    set({ saving: true, error: null });
+    try {
+      const existing = get().byId[assignmentId];
+      const currentOverrides =
+        existing?.day_overrides && typeof existing.day_overrides === 'object'
+          ? existing.day_overrides
+          : {};
+      const currentModes =
+        (currentOverrides as { session_modes?: Record<string, SessionMode> }).session_modes ?? {};
+
+      const nextOverrides: Record<string, unknown> = {
+        ...currentOverrides,
+        session_modes: {
+          ...currentModes,
+          [planDayId]: sessionMode,
+        },
+      };
+
+      const { error } = await supabase
+        .from('plan_assignments')
+        .update({ day_overrides: nextOverrides })
+        .eq('id', assignmentId);
+      if (error) throw error;
+
+      set((state) => {
+        const current = state.byId[assignmentId];
+        if (!current) return { saving: false };
+        return {
+          byId: {
+            ...state.byId,
+            [assignmentId]: {
+              ...current,
+              day_overrides: nextOverrides,
+            },
+          },
+          saving: false,
+        };
+      });
+    } catch (err) {
+      const msg = toErrorMessage(err, 'Failed to update session mode');
       set({ saving: false, error: msg });
       throw err;
     }

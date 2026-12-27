@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CheckCircle2, ChevronRight, ClipboardList, Dumbbell, Play } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronRight,
+  ClipboardList,
+  Dumbbell,
+  Eye,
+  Lock,
+  Play,
+  Radio,
+} from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,6 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs-s
 import { useAuth } from '@/features/auth/AuthContext';
 import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { formatDuration, formatRepRange, formatVolume, formatWeight } from '@/lib/units';
+import { getSessionMode, resolvePlanDaySessionMode } from '@/lib/sessionMode';
 import { WEEKDAY_NAMES } from '@/lib/utils';
 import {
   usePlanAssignmentsStore,
@@ -48,16 +58,43 @@ export function ClientWorkoutsPage() {
   const startingSession = useWorkoutSessionsStore((s) => s.saving);
   const fetchSessionsByClient = useWorkoutSessionsStore((s) => s.fetchByClient);
   const startWorkoutSession = useWorkoutSessionsStore((s) => s.startWorkoutSession);
+  const subscribeToClientSessions = useWorkoutSessionsStore((s) => s.subscribeToClientSessions);
 
   useEffect(() => {
     if (!clientId) return;
     fetchAssignmentsByClient(clientId, { includeDays: true }).catch(() => {});
     fetchSessionsByClient(clientId, {
       queryKey: `client-history:${clientId}`,
+      includeTrainer: true,
       includePrSets: true,
       limit: 40,
     }).catch(() => {});
-  }, [clientId, fetchAssignmentsByClient, fetchSessionsByClient]);
+    const unsubscribe = subscribeToClientSessions(clientId, `client-history:${clientId}`);
+
+    const silentRefresh = () => {
+      fetchSessionsByClient(clientId, {
+        queryKey: `client-history:${clientId}`,
+        includeTrainer: true,
+        includePrSets: true,
+        silent: true,
+        limit: 40,
+      }).catch(() => {});
+    };
+
+    const intervalId = window.setInterval(silentRefresh, 6_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') silentRefresh();
+    };
+    window.addEventListener('focus', silentRefresh);
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      unsubscribe();
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', silentRefresh);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [clientId, fetchAssignmentsByClient, fetchSessionsByClient, subscribeToClientSessions]);
 
   const activePlansWithDays = useMemo(
     () =>
@@ -77,6 +114,14 @@ export function ClientWorkoutsPage() {
   );
 
   const handleStart = async (assignmentId: string, dayId: string) => {
+    const assignment = assignmentsById[assignmentId];
+    const day = assignment
+      ? (daysByVersionId[assignment.plan_version_id] ?? EMPTY_DAYS).find((d) => d.id === dayId)
+      : null;
+    if (resolvePlanDaySessionMode(assignment, day) === 'trainer_led') {
+      toast.error('This session is trainer-led and can only be started by your trainer.');
+      return;
+    }
     try {
       const sessionId = await startWorkoutSession({
         plan_assignment_id: assignmentId,
@@ -91,6 +136,10 @@ export function ClientWorkoutsPage() {
 
   const inProgressSessions = historySessions.filter((s) => s.status === 'in_progress');
   const completedSessions = historySessions.filter((s) => s.status === 'completed');
+  const activeInProgress = inProgressSessions[0] ?? null;
+  const activeInProgressIsTrainerLed = activeInProgress
+    ? getSessionMode(activeInProgress) === 'trainer_led'
+    : false;
 
   // Dedicated oversized athletic mobile Workouts screen (desktop & tablet unchanged below)
   if (isMobile) {
@@ -129,31 +178,44 @@ export function ClientWorkoutsPage() {
         </div>
 
         {/* Active In-Progress Spotlight */}
-        {inProgressSessions.length > 0 && (
+        {activeInProgress && (
           <div className="rounded-3xl border border-primary/30 bg-primary/10 p-5 space-y-4">
             <div className="flex items-start gap-3.5">
               <div className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm">
-                <Play className="size-7 fill-current" />
+                {activeInProgressIsTrainerLed ? (
+                  <Radio className="size-7 animate-pulse" />
+                ) : (
+                  <Play className="size-7 fill-current" />
+                )}
               </div>
               <div className="min-w-0 flex-1">
                 <Badge variant="solid" className="mb-1 text-[11px] uppercase tracking-wider">
-                  In Progress
+                  {activeInProgressIsTrainerLed ? 'Live · Trainer-led' : 'In Progress'}
                 </Badge>
                 <p className="text-xl font-extrabold leading-tight text-foreground">
-                  {inProgressSessions[0].title}
+                  {activeInProgress.title}
                 </p>
                 <p className="mt-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground-1">
-                  Started{' '}
-                  {format(
-                    new Date(inProgressSessions[0].started_at ?? inProgressSessions[0].created_at),
-                    'MMM d · h:mm a'
-                  )}
+                  {activeInProgressIsTrainerLed
+                    ? 'Trainer is logging live · Read-only'
+                    : `Started ${format(
+                        new Date(activeInProgress.started_at ?? activeInProgress.created_at),
+                        'MMM d · h:mm a'
+                      )}`}
                 </p>
               </div>
             </div>
             <Button size="lg" asChild className="w-full">
-              <Link to={`/client/workouts/log/${inProgressSessions[0].id}`}>
-                <Play className="size-5 fill-current" /> Resume Workout
+              <Link to={`/client/workouts/log/${activeInProgress.id}`}>
+                {activeInProgressIsTrainerLed ? (
+                  <>
+                    <Eye className="size-5" /> Watch Live
+                  </>
+                ) : (
+                  <>
+                    <Play className="size-5 fill-current" /> Resume Workout
+                  </>
+                )}
               </Link>
             </Button>
           </div>
@@ -190,29 +252,50 @@ export function ClientWorkoutsPage() {
                     const exList = [...(day.plan_exercises ?? [])].sort(
                       (a, b) => a.sort_order - b.sort_order
                     );
+                    const mode = resolvePlanDaySessionMode(assignment, day);
+                    const isTrainerLed = mode === 'trainer_led';
+                    const liveDaySession = inProgressSessions.find(
+                      (s) => s.plan_assignment_id === assignment.id && s.plan_day_id === day.id
+                    );
                     return (
                       <section key={day.id} className="space-y-2">
                         {/* Full-Bleed Bold Section Header Bar (Screenshot 1 style) */}
                         <div className="-mx-4 flex items-center justify-between gap-3 border-y border-line-2 bg-surface/80 px-4 py-3.5">
                           <div className="min-w-0">
-                            <h2 className="truncate text-lg font-extrabold text-foreground">
-                              {day.name}
-                            </h2>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h2 className="truncate text-lg font-extrabold text-foreground">
+                                {day.name}
+                              </h2>
+                              {isTrainerLed && <Badge variant="navy">Trainer-led</Badge>}
+                            </div>
                             <p className="text-xs font-bold uppercase tracking-wider text-primary">
                               {day.day_of_week != null ? WEEKDAY_NAMES[day.day_of_week] : 'Flexible'}{' '}
                               · {exList.length} exercise{exList.length === 1 ? '' : 's'}
                             </p>
                           </div>
-                          {!day.is_rest_day && (
-                            <Button
-                              size="sm"
-                              disabled={startingSession}
-                              onClick={() => handleStart(assignment.id, day.id)}
-                              className="shrink-0"
-                            >
-                              <Play className="size-4 fill-current" /> Start
-                            </Button>
-                          )}
+                          {!day.is_rest_day &&
+                            (isTrainerLed ? (
+                              liveDaySession ? (
+                                <Button size="sm" asChild className="shrink-0">
+                                  <Link to={`/client/workouts/log/${liveDaySession.id}`}>
+                                    <Eye className="size-4" /> Watch Live
+                                  </Link>
+                                </Button>
+                              ) : (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-line-2 bg-card px-2.5 py-1.5 text-xs font-bold text-muted-foreground-1">
+                                  <Lock className="size-3.5 text-primary" /> Trainer starts
+                                </span>
+                              )
+                            ) : (
+                              <Button
+                                size="sm"
+                                disabled={startingSession}
+                                onClick={() => handleStart(assignment.id, day.id)}
+                                className="shrink-0"
+                              >
+                                <Play className="size-4 fill-current" /> Start
+                              </Button>
+                            ))}
                         </div>
 
                         {day.is_rest_day ? (
@@ -293,6 +376,9 @@ export function ClientWorkoutsPage() {
                         <span className="truncate text-[17px] font-bold text-foreground">
                           {s.title}
                         </span>
+                        {getSessionMode(s) === 'trainer_led' && (
+                          <Badge variant="navy">Trainer-led</Badge>
+                        )}
                         {prCount > 0 && (
                           <Badge variant="solid">
                             {prCount} PR{prCount > 1 ? 's' : ''}
@@ -324,19 +410,34 @@ export function ClientWorkoutsPage() {
         description="Follow your assigned program, resume active workouts, and review your log."
       />
 
-      {inProgressSessions.length > 0 && (
+      {activeInProgress && (
         <Card className="border-primary/35 bg-primary/10">
           <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <Badge variant="solid">In Progress</Badge>
-              <p className="mt-1 font-bold text-foreground">{inProgressSessions[0].title}</p>
+              <Badge variant="solid">
+                {activeInProgressIsTrainerLed ? 'Live · Trainer-led' : 'In Progress'}
+              </Badge>
+              <p className="mt-1 font-bold text-foreground">{activeInProgress.title}</p>
               <p className="text-xs text-muted-foreground">
-                Started {format(new Date(inProgressSessions[0].started_at ?? inProgressSessions[0].created_at), 'MMM d • h:mm a')}
+                {activeInProgressIsTrainerLed
+                  ? 'Your trainer is leading this session — follow updates live (read-only).'
+                  : `Started ${format(
+                      new Date(activeInProgress.started_at ?? activeInProgress.created_at),
+                      'MMM d • h:mm a'
+                    )}`}
               </p>
             </div>
             <Button asChild>
-              <Link to={`/client/workouts/log/${inProgressSessions[0].id}`}>
-                <Play className="h-4 w-4 fill-current" /> Resume
+              <Link to={`/client/workouts/log/${activeInProgress.id}`}>
+                {activeInProgressIsTrainerLed ? (
+                  <>
+                    <Eye className="h-4 w-4" /> Watch Live
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-4 w-4 fill-current" /> Resume
+                  </>
+                )}
               </Link>
             </Button>
           </CardContent>
@@ -380,27 +481,48 @@ export function ClientWorkoutsPage() {
                     const exList = [...(day.plan_exercises ?? [])].sort(
                       (a, b) => a.sort_order - b.sort_order
                     );
+                    const mode = resolvePlanDaySessionMode(assignment, day);
+                    const isTrainerLed = mode === 'trainer_led';
+                    const liveDaySession = inProgressSessions.find(
+                      (s) => s.plan_assignment_id === assignment.id && s.plan_day_id === day.id
+                    );
                     return (
                       <Card key={day.id}>
                         <CardHeader className="pb-3">
                           <div className="flex items-start justify-between gap-2">
                             <div>
-                              <CardTitle>{day.name}</CardTitle>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <CardTitle>{day.name}</CardTitle>
+                                {isTrainerLed && <Badge variant="navy">Trainer-led</Badge>}
+                              </div>
                               <CardDescription>
                                 {day.day_of_week != null ? WEEKDAY_NAMES[day.day_of_week] : 'Flexible day'}
                                 {' • '}
                                 {exList.length} exercise{exList.length === 1 ? '' : 's'}
                               </CardDescription>
                             </div>
-                            {!day.is_rest_day && (
-                              <Button
-                                size="sm"
-                                disabled={startingSession}
-                                onClick={() => handleStart(assignment.id, day.id)}
-                              >
-                                <Play className="h-3.5 w-3.5 fill-current" /> Start
-                              </Button>
-                            )}
+                            {!day.is_rest_day &&
+                              (isTrainerLed ? (
+                                liveDaySession ? (
+                                  <Button size="sm" asChild>
+                                    <Link to={`/client/workouts/log/${liveDaySession.id}`}>
+                                      <Eye className="h-3.5 w-3.5" /> Watch Live
+                                    </Link>
+                                  </Button>
+                                ) : (
+                                  <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line-2 bg-surface px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
+                                    <Lock className="h-3 w-3 text-primary" /> Trainer starts
+                                  </span>
+                                )
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  disabled={startingSession}
+                                  onClick={() => handleStart(assignment.id, day.id)}
+                                >
+                                  <Play className="h-3.5 w-3.5 fill-current" /> Start
+                                </Button>
+                              ))}
                           </div>
                         </CardHeader>
                         <CardContent className="space-y-1.5">
@@ -459,6 +581,9 @@ export function ClientWorkoutsPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                           <span className="font-bold text-foreground">{s.title}</span>
+                          {getSessionMode(s) === 'trainer_led' && (
+                            <Badge variant="navy">Trainer-led</Badge>
+                          )}
                           {prCount > 0 && (
                             <Badge variant="solid">
                               {prCount} PR{prCount > 1 ? 's' : ''}

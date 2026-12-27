@@ -39,6 +39,7 @@ export type {
 export type {
   CompletionSummary,
   PrSetSummary,
+  RealtimeConnectionStatus,
   WorkoutSessionWithPrSets,
 } from '@/stores/workoutSessionsStore';
 

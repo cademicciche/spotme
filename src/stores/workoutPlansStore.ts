@@ -4,6 +4,7 @@ import type {
   PlanDay,
   PlanScheduleMode,
   PlanVersion,
+  SessionMode,
   WorkoutPlan,
 } from '@/types/database';
 import { indexById, toErrorMessage } from '@/stores/helpers';
@@ -25,6 +26,7 @@ export interface PublishPlanExerciseInput {
   target_distance_m: number | null;
   rest_seconds: number;
   tempo: string | null;
+  target_rpe?: number | null;
   notes: string;
 }
 
@@ -34,6 +36,7 @@ export interface PublishPlanDayInput {
   day_of_week: number | null;
   notes: string;
   is_rest_day: boolean;
+  session_mode?: SessionMode;
   exercises: PublishPlanExerciseInput[];
 }
 
@@ -278,6 +281,7 @@ export const useWorkoutPlansStore = create<WorkoutPlansStoreState>((set, get) =>
             name: d.name.trim() || `Day ${i + 1}`,
             notes: d.notes.trim(),
             is_rest_day: d.is_rest_day,
+            session_mode: d.session_mode ?? 'client_only',
           })
           .select()
           .single();
@@ -299,6 +303,7 @@ export const useWorkoutPlansStore = create<WorkoutPlansStoreState>((set, get) =>
               target_distance_m: ex.target_distance_m,
               rest_seconds: ex.rest_seconds,
               tempo: ex.tempo,
+              target_rpe: ex.target_rpe ?? null,
               notes: ex.notes,
             }))
           );
@@ -382,6 +387,7 @@ export const useWorkoutPlansStore = create<WorkoutPlansStoreState>((set, get) =>
               name: d.name,
               notes: d.notes,
               is_rest_day: d.is_rest_day,
+              session_mode: d.session_mode ?? 'client_only',
             })
             .select()
             .single();

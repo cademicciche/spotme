@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Calendar,
@@ -7,7 +7,9 @@ import {
   Dumbbell,
   Lock,
   MessageSquare,
+  Play,
   Plus,
+  Radio,
   Send,
   Trash2,
   Trophy,
@@ -31,6 +33,12 @@ import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { formatDateTimeInTz } from '@/lib/timezone';
 import { formatDistance, formatDuration, formatVolume, formatWeight } from '@/lib/units';
 import {
+  getSessionMode,
+  getSessionModeLabel,
+  resolvePlanDaySessionMode,
+} from '@/lib/sessionMode';
+import { WEEKDAY_NAMES } from '@/lib/utils';
+import {
   trainerNotePairKey,
   useAppointmentsStore,
   usePlanAssignmentsStore,
@@ -40,11 +48,18 @@ import {
   useWorkoutPlansStore,
   useWorkoutSessionsStore,
 } from '@/stores';
-import type { Profile, RelationshipStatus, TrainerClient } from '@/types/database';
+import type {
+  PlanDay,
+  Profile,
+  RelationshipStatus,
+  SessionMode,
+  TrainerClient,
+} from '@/types/database';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 
 const EMPTY_IDS: string[] = [];
+const EMPTY_DAYS: PlanDay[] = [];
 
 export function TrainerClientDetailPage() {
   const { clientId } = useParams<{ clientId: string }>();
@@ -57,6 +72,7 @@ export function TrainerClientDetailPage() {
       : 'workouts';
   const { profile } = useAuth();
   const { isMobile } = useDeviceMode();
+  const navigate = useNavigate();
   const detailCardRef = useRef<HTMLDivElement | null>(null);
   const trainerId = profile?.id ?? null;
 
@@ -85,13 +101,17 @@ export function TrainerClientDetailPage() {
   const assigningPlan = usePlanAssignmentsStore((s) => s.saving);
   const fetchAssignmentsByClient = usePlanAssignmentsStore((s) => s.fetchByClient);
   const assignWorkoutPlan = usePlanAssignmentsStore((s) => s.assignWorkoutPlan);
+  const setPlanDaySessionMode = usePlanAssignmentsStore((s) => s.setPlanDaySessionMode);
 
   const sessionQueryKey = clientId ? `client-detail:${clientId}` : '';
   const sessionIds = useWorkoutSessionsStore((s) =>
     sessionQueryKey ? (s.idsByQueryKey[sessionQueryKey] ?? EMPTY_IDS) : EMPTY_IDS
   );
   const sessionsById = useWorkoutSessionsStore((s) => s.byId);
+  const sessionSaving = useWorkoutSessionsStore((s) => s.saving);
   const fetchSessionsByClient = useWorkoutSessionsStore((s) => s.fetchByClient);
+  const startWorkoutSession = useWorkoutSessionsStore((s) => s.startWorkoutSession);
+  const setWorkoutSessionMode = useWorkoutSessionsStore((s) => s.setWorkoutSessionMode);
 
   const apptQueryKey = clientId ? `client-detail:${clientId}` : '';
   const apptIds = useAppointmentsStore((s) =>
@@ -117,6 +137,7 @@ export function TrainerClientDetailPage() {
     trainerId ? (s.planIdsByTrainerId[trainerId] ?? EMPTY_IDS) : EMPTY_IDS
   );
   const plansById = useWorkoutPlansStore((s) => s.plansById);
+  const daysByVersionId = useWorkoutPlansStore((s) => s.daysByVersionId);
   const fetchPlansByTrainer = useWorkoutPlansStore((s) => s.fetchPlansByTrainer);
 
   useEffect(() => {
@@ -130,7 +151,7 @@ export function TrainerClientDetailPage() {
         if (active) setRelLoaded(true);
       });
 
-    fetchAssignmentsByClient(clientId).catch(() => {});
+    fetchAssignmentsByClient(clientId, { includeDays: true }).catch(() => {});
     fetchSessionsByClient(clientId, {
       queryKey: `client-detail:${clientId}`,
       includeExercisesAndSets: true,
@@ -223,9 +244,54 @@ export function TrainerClientDetailPage() {
       setAssignOpen(false);
       setAssignPlanId('');
       setAssignNotes('');
+      fetchAssignmentsByClient(clientId, { includeDays: true }).catch(() => {});
       toast.success('Workout plan assigned to client');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not assign plan');
+    }
+  };
+
+  const handleToggleDaySessionMode = async (
+    assignmentId: string,
+    planDayId: string,
+    mode: SessionMode
+  ) => {
+    try {
+      await setPlanDaySessionMode({ assignmentId, planDayId, sessionMode: mode });
+      toast.success(
+        mode === 'trainer_led'
+          ? 'Marked as trainer-led — only you can start and log this session'
+          : 'Marked as client-only — client has full control'
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to update session mode');
+    }
+  };
+
+  const handleStartTrainerLedSession = async (assignmentId: string, dayId: string) => {
+    try {
+      const sessionId = await startWorkoutSession({
+        plan_assignment_id: assignmentId,
+        plan_day_id: dayId,
+        scheduled_date: format(new Date(), 'yyyy-MM-dd'),
+        client_id: clientId ?? undefined,
+      });
+      navigate(`/trainer/workouts/log/${sessionId}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not start trainer-led session');
+    }
+  };
+
+  const handleChangeExistingSessionMode = async (sessionId: string, mode: SessionMode) => {
+    try {
+      await setWorkoutSessionMode(sessionId, mode);
+      toast.success(
+        mode === 'trainer_led'
+          ? 'Session set to trainer-led'
+          : 'Session set to client-only'
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not change session mode');
     }
   };
 
@@ -299,6 +365,31 @@ export function TrainerClientDetailPage() {
   const client = rel.client;
   const activeSession =
     sessions.find((s) => s.id === selectedSessionId) ?? sessions[0] ?? null;
+
+  const liveTrainerLedSessions = sessions.filter(
+    (s) => s.status === 'in_progress' && getSessionMode(s) === 'trainer_led'
+  );
+
+  const trainerLedPlanDays = assignments
+    .filter((a) => a.status === 'active')
+    .flatMap((assignment) =>
+      (daysByVersionId[assignment.plan_version_id] ?? EMPTY_DAYS)
+        .filter(
+          (day) => !day.is_rest_day && resolvePlanDaySessionMode(assignment, day) === 'trainer_led'
+        )
+        .map((day) => ({
+          assignment,
+          day,
+          inProgressSession:
+            sessions.find(
+              (s) =>
+                s.status === 'in_progress' &&
+                getSessionMode(s) === 'trainer_led' &&
+                s.plan_assignment_id === assignment.id &&
+                s.plan_day_id === day.id
+            ) ?? null,
+        }))
+    );
 
   const personalRecords = sessions
     .flatMap((s) =>
@@ -390,16 +481,102 @@ export function TrainerClientDetailPage() {
         </TabsList>
 
         {/* WORKOUT HISTORY & PRESCRIBED VS ACTUAL REVIEW */}
-        <TabsContent value="workouts" className="grid gap-5 lg:grid-cols-12">
+        <TabsContent value="workouts" className="space-y-4">
+          {liveTrainerLedSessions.length > 0 && (
+            <Card className="border-primary/35 bg-primary/10">
+              <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <Badge variant="solid" className="gap-1">
+                    <Radio className="h-3 w-3 animate-pulse" /> Live Trainer-Led Session
+                  </Badge>
+                  <p className="mt-1 font-bold text-foreground">
+                    {liveTrainerLedSessions[0].title}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {client.full_name} can watch updates live (read-only) while you log sets.
+                  </p>
+                </div>
+                <Button asChild>
+                  <Link to={`/trainer/workouts/log/${liveTrainerLedSessions[0].id}`}>
+                    <Play className="h-4 w-4 fill-current" /> Resume Live Session
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
+          {trainerLedPlanDays.length > 0 && (
+            <Card>
+              <CardHeader className="pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-sm">Trainer-Led Workouts</CardTitle>
+                    <CardDescription>
+                      Start a live trainer-led session for {client.full_name}. Client-only days
+                      can only be started by the client.
+                    </CardDescription>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      const next = new URLSearchParams(searchParams);
+                      next.set('tab', 'plans');
+                      setSearchParams(next, { replace: true });
+                    }}
+                  >
+                    Configure session modes
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="grid gap-2.5 sm:grid-cols-2">
+                {trainerLedPlanDays.map(({ assignment, day, inProgressSession }) => (
+                  <div
+                    key={`${assignment.id}:${day.id}`}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-line-2 bg-background-1/60 p-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-foreground">{day.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {assignment.workout_plans?.name}
+                        {day.day_of_week != null ? ` • ${WEEKDAY_NAMES[day.day_of_week]}` : ''}
+                      </p>
+                    </div>
+                    {inProgressSession ? (
+                      <Button size="sm" asChild className="shrink-0">
+                        <Link to={`/trainer/workouts/log/${inProgressSession.id}`}>
+                          <Play className="h-3.5 w-3.5 fill-current" /> Resume
+                        </Link>
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        disabled={sessionSaving}
+                        onClick={() => handleStartTrainerLedSession(assignment.id, day.id)}
+                        className="shrink-0"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" /> Start Session
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          <div className="grid gap-5 lg:grid-cols-12">
           <div className="space-y-2.5 lg:col-span-5">
             {sessions.length === 0 ? (
               <EmptyState
                 icon={<Dumbbell className="h-5 w-5" />}
                 title="No workouts logged yet"
-                description="Once this client logs a workout, their planned vs. actual results will appear here."
+                description="Once a workout is started, planned vs. actual results will appear here."
               />
             ) : (
-              sessions.map((s) => (
+              sessions.map((s) => {
+                const mode = getSessionMode(s);
+                return (
                 <button
                   key={s.id}
                   type="button"
@@ -422,17 +599,22 @@ export function TrainerClientDetailPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-foreground">{s.title}</span>
-                    <Badge
-                      variant={
-                        s.status === 'completed'
-                          ? 'success'
-                          : s.status === 'in_progress'
-                            ? 'default'
-                            : 'outline'
-                      }
-                    >
-                      {s.status.replace('_', ' ')}
-                    </Badge>
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant={mode === 'trainer_led' ? 'navy' : 'outline'}>
+                        {getSessionModeLabel(mode)}
+                      </Badge>
+                      <Badge
+                        variant={
+                          s.status === 'completed'
+                            ? 'success'
+                            : s.status === 'in_progress'
+                              ? 'default'
+                              : 'outline'
+                        }
+                      >
+                        {s.status.replace('_', ' ')}
+                      </Badge>
+                    </div>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {format(new Date(s.completed_at ?? s.started_at ?? s.created_at), 'EEE, MMM d, yyyy')}
@@ -440,7 +622,8 @@ export function TrainerClientDetailPage() {
                     {s.total_working_sets} working sets • {formatVolume(s.total_volume_kg, unit)}
                   </p>
                 </button>
-              ))
+              );
+              })
             )}
 
             {personalRecords.length > 0 && (
@@ -474,14 +657,50 @@ export function TrainerClientDetailPage() {
                 <CardHeader>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <CardTitle className="text-lg">{activeSession.title}</CardTitle>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <CardTitle className="text-lg">{activeSession.title}</CardTitle>
+                        <Badge
+                          variant={
+                            getSessionMode(activeSession) === 'trainer_led' ? 'navy' : 'outline'
+                          }
+                        >
+                          {getSessionModeLabel(getSessionMode(activeSession))}
+                        </Badge>
+                      </div>
                       <CardDescription>
                         Planned vs. logged performance
                       </CardDescription>
                     </div>
-                    <Badge variant={activeSession.status === 'completed' ? 'success' : 'default'}>
-                      {activeSession.status.replace('_', ' ')}
-                    </Badge>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {activeSession.status !== 'completed' && (
+                        <NativeSelect
+                          aria-label="Active session mode"
+                          value={getSessionMode(activeSession)}
+                          disabled={sessionSaving}
+                          onChange={(e) =>
+                            handleChangeExistingSessionMode(
+                              activeSession.id,
+                              e.target.value as SessionMode
+                            )
+                          }
+                          className="h-8.5 w-36 text-xs"
+                        >
+                          <option value="client_only">Client only</option>
+                          <option value="trainer_led">Trainer led</option>
+                        </NativeSelect>
+                      )}
+                      {activeSession.status === 'in_progress' &&
+                        getSessionMode(activeSession) === 'trainer_led' && (
+                          <Button size="sm" asChild>
+                            <Link to={`/trainer/workouts/log/${activeSession.id}`}>
+                              <Play className="h-3.5 w-3.5 fill-current" /> Open Live Logger
+                            </Link>
+                          </Button>
+                        )}
+                      <Badge variant={activeSession.status === 'completed' ? 'success' : 'default'}>
+                        {activeSession.status.replace('_', ' ')}
+                      </Badge>
+                    </div>
                   </div>
                   <div className="mt-3 grid grid-cols-3 gap-2">
                     <div className="rounded-lg bg-surface p-3">
@@ -696,10 +915,11 @@ export function TrainerClientDetailPage() {
               />
             )}
           </div>
+          </div>
         </TabsContent>
 
         {/* ASSIGNED PLANS */}
-        <TabsContent value="plans" className="space-y-3">
+        <TabsContent value="plans" className="space-y-4">
           {assignments.length === 0 ? (
             <EmptyState
               icon={<ClipboardList className="h-5 w-5" />}
@@ -712,29 +932,127 @@ export function TrainerClientDetailPage() {
               }
             />
           ) : (
-            assignments.map((a) => (
-              <Card key={a.id}>
-                <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold">{a.workout_plans?.name ?? 'Workout Plan'}</span>
-                      <Badge variant={a.status === 'active' ? 'success' : 'secondary'}>
-                        {a.status}
-                      </Badge>
-                      <Badge variant="outline">v{a.plan_versions?.version_number ?? 1}</Badge>
+            assignments.map((a) => {
+              const planDays = (daysByVersionId[a.plan_version_id] ?? EMPTY_DAYS).filter(
+                (d) => !d.is_rest_day
+              );
+              return (
+                <Card key={a.id}>
+                  <CardContent className="space-y-4 p-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold">
+                            {a.workout_plans?.name ?? 'Workout Plan'}
+                          </span>
+                          <Badge variant={a.status === 'active' ? 'success' : 'secondary'}>
+                            {a.status}
+                          </Badge>
+                          <Badge variant="outline">v{a.plan_versions?.version_number ?? 1}</Badge>
+                        </div>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Starts {a.start_date}
+                          {a.end_date ? ` • Ends ${a.end_date}` : ''}
+                          {a.notes ? ` • ${a.notes}` : ''}
+                        </p>
+                      </div>
+                      <Button variant="outline" size="sm" asChild>
+                        <Link to={`/trainer/plans/${a.plan_id}`}>Open Plan Builder</Link>
+                      </Button>
                     </div>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Starts {a.start_date}
-                      {a.end_date ? ` • Ends ${a.end_date}` : ''}
-                      {a.notes ? ` • ${a.notes}` : ''}
-                    </p>
-                  </div>
-                  <Button variant="outline" size="sm" asChild>
-                    <Link to={`/trainer/plans/${a.plan_id}`}>Open Plan Builder</Link>
-                  </Button>
-                </CardContent>
-              </Card>
-            ))
+
+                    {a.status === 'active' && planDays.length > 0 && (
+                      <div className="space-y-2 border-t border-border pt-3">
+                        <p className="text-xs font-semibold text-muted-foreground">
+                          Training sessions — choose whether each workout is trainer-led or
+                          client-only
+                        </p>
+                        <div className="space-y-2">
+                          {planDays.map((day) => {
+                            const mode = resolvePlanDaySessionMode(a, day);
+                            const liveSession = sessions.find(
+                              (s) =>
+                                s.status === 'in_progress' &&
+                                getSessionMode(s) === 'trainer_led' &&
+                                s.plan_assignment_id === a.id &&
+                                s.plan_day_id === day.id
+                            );
+                            return (
+                              <div
+                                key={day.id}
+                                className="flex flex-col gap-2.5 rounded-xl border border-line-2 bg-background-1/60 p-3 sm:flex-row sm:items-center sm:justify-between"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-semibold text-sm text-foreground">
+                                      {day.name}
+                                    </span>
+                                    <Badge variant={mode === 'trainer_led' ? 'navy' : 'outline'}>
+                                      {getSessionModeLabel(mode)}
+                                    </Badge>
+                                  </div>
+                                  <p className="mt-0.5 text-xs text-muted-foreground">
+                                    {day.day_of_week != null
+                                      ? WEEKDAY_NAMES[day.day_of_week]
+                                      : 'Flexible day'}
+                                    {' • '}
+                                    {day.plan_exercises?.length ?? 0} exercise
+                                    {(day.plan_exercises?.length ?? 0) === 1 ? '' : 's'}
+                                  </p>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <NativeSelect
+                                    aria-label={`Session mode for ${day.name}`}
+                                    value={mode}
+                                    disabled={assigningPlan}
+                                    onChange={(e) =>
+                                      handleToggleDaySessionMode(
+                                        a.id,
+                                        day.id,
+                                        e.target.value as SessionMode
+                                      )
+                                    }
+                                    className="h-9 w-36 text-xs"
+                                  >
+                                    <option value="client_only">Client only</option>
+                                    <option value="trainer_led">Trainer led</option>
+                                  </NativeSelect>
+
+                                  {mode === 'trainer_led' ? (
+                                    liveSession ? (
+                                      <Button size="sm" asChild>
+                                        <Link to={`/trainer/workouts/log/${liveSession.id}`}>
+                                          <Play className="h-3.5 w-3.5 fill-current" /> Resume Live
+                                        </Link>
+                                      </Button>
+                                    ) : (
+                                      <Button
+                                        size="sm"
+                                        disabled={sessionSaving}
+                                        onClick={() =>
+                                          handleStartTrainerLedSession(a.id, day.id)
+                                        }
+                                      >
+                                        <Play className="h-3.5 w-3.5 fill-current" /> Start Session
+                                      </Button>
+                                    )
+                                  ) : (
+                                    <span className="inline-flex h-9 items-center rounded-lg border border-dashed border-line-2 px-3 text-xs font-medium text-muted-foreground">
+                                      Client starts
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })
           )}
         </TabsContent>
 

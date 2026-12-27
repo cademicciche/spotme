@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { useAuth } from '@/features/auth/AuthContext';
 import { formatDistance, formatDuration, formatVolume, formatWeight } from '@/lib/units';
+import { getSessionMode } from '@/lib/sessionMode';
 import { useWorkoutSessionsStore } from '@/stores';
 import { format } from 'date-fns';
 
@@ -64,7 +65,12 @@ export function ClientWorkoutDetailPage() {
                 Completed {format(new Date(s.completed_at ?? s.created_at), 'EEEE, MMM d, yyyy • h:mm a')}
               </CardDescription>
             </div>
-            <Badge variant="success">Completed</Badge>
+            <div className="flex items-center gap-2">
+              {getSessionMode(s) === 'trainer_led' && (
+                <Badge variant="navy">Trainer-led</Badge>
+              )}
+              <Badge variant="success">Completed</Badge>
+            </div>
           </div>
           <div className="mt-3 grid grid-cols-3 gap-2.5">
             <div className="rounded-lg bg-surface p-3">

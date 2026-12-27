@@ -3,14 +3,18 @@ import type { WeightUnit, WorkoutSet } from '@/types/database';
 const LB_PER_KG = 2.2046226218;
 
 export function kgToDisplay(kg: number | null | undefined, unit: WeightUnit): number | null {
-  if (kg === null || kg === undefined || Number.isNaN(kg)) return null;
-  const val = unit === 'lb' ? kg * LB_PER_KG : kg;
+  if (kg === null || kg === undefined) return null;
+  const num = typeof kg === 'number' ? kg : Number(kg);
+  if (Number.isNaN(num)) return null;
+  const val = unit === 'lb' ? num * LB_PER_KG : num;
   return Math.round(val * 10) / 10;
 }
 
 export function displayToKg(value: number | null | undefined, unit: WeightUnit): number | null {
-  if (value === null || value === undefined || Number.isNaN(value)) return null;
-  const kg = unit === 'lb' ? value / LB_PER_KG : value;
+  if (value === null || value === undefined) return null;
+  const num = typeof value === 'number' ? value : Number(value);
+  if (Number.isNaN(num)) return null;
+  const kg = unit === 'lb' ? num / LB_PER_KG : num;
   return Math.round(kg * 100) / 100;
 }
 
@@ -21,7 +25,8 @@ export function formatWeight(kg: number | null | undefined, unit: WeightUnit): s
 }
 
 export function formatVolume(volumeKg: number, unit: WeightUnit): string {
-  const converted = unit === 'lb' ? volumeKg * LB_PER_KG : volumeKg;
+  const num = Number(volumeKg) || 0;
+  const converted = unit === 'lb' ? num * LB_PER_KG : num;
   if (converted >= 1000) {
     return `${Math.round(converted).toLocaleString()} ${unit}`;
   }
@@ -36,8 +41,10 @@ export function calculateWorkingVolumeKg(
 ): number {
   let total = 0;
   for (const s of sets) {
-    if (s.set_type === 'working' && s.is_completed && s.actual_weight_kg && s.actual_reps) {
-      total += s.actual_weight_kg * s.actual_reps;
+    const weight = s.actual_weight_kg != null ? Number(s.actual_weight_kg) : 0;
+    const reps = s.actual_reps != null ? Number(s.actual_reps) : 0;
+    if (s.set_type === 'working' && s.is_completed && weight > 0 && reps > 0) {
+      total += weight * reps;
     }
   }
   return Math.round(total * 100) / 100;

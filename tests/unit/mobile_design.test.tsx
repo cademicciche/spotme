@@ -52,9 +52,11 @@ const mockClientProfile: Profile = {
   updated_at: '2026-01-01T00:00:00Z',
 };
 
+let currentAuthProfile: Profile = mockTrainerProfile;
+
 vi.mock('@/features/auth/AuthContext', () => ({
   useAuth: () => ({
-    profile: mockTrainerProfile,
+    profile: currentAuthProfile,
     signOut: vi.fn().mockResolvedValue(undefined),
   }),
 }));
@@ -77,6 +79,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   localStorage.setItem('spotme_theme', 'light');
+  currentAuthProfile = mockTrainerProfile;
   const rel1: TrainerClient = {
     id: 'rel-1',
     trainer_id: 'trainer-1',
@@ -331,6 +334,7 @@ describe('Mobile vs Desktop/Tablet redesigned layouts', () => {
   });
 
   it('renders Fitbod-inspired framed hero timer, timeline exercises, and circular finish FAB in WorkoutLoggerPage on mobile', () => {
+    currentAuthProfile = mockClientProfile;
     const mockSession: WorkoutSession = {
       id: 'sess-mobile-1',
       client_id: 'client-1',

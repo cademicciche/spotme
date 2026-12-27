@@ -6,8 +6,11 @@ import {
   ChevronRight,
   ClipboardList,
   Dumbbell,
+  Eye,
+  Lock,
   MessageSquare,
   Play,
+  Radio,
   RefreshCw,
   Trophy,
 } from 'lucide-react';
@@ -27,6 +30,7 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { formatDateKeyInTz, formatDateTimeInTz, formatTimeInTz } from '@/lib/timezone';
 import { formatVolume, formatWeight } from '@/lib/units';
+import { getSessionMode, resolvePlanDaySessionMode } from '@/lib/sessionMode';
 import { WEEKDAY_NAMES } from '@/lib/utils';
 import {
   useAppointmentsStore,
@@ -63,6 +67,7 @@ export function ClientHomePage() {
   const fetchSessionsByClient = useWorkoutSessionsStore((s) => s.fetchByClient);
   const fetchRecentPrSets = useWorkoutSessionsStore((s) => s.fetchRecentPrSets);
   const startWorkoutSession = useWorkoutSessionsStore((s) => s.startWorkoutSession);
+  const subscribeToClientSessions = useWorkoutSessionsStore((s) => s.subscribeToClientSessions);
 
   const assignmentIds = usePlanAssignmentsStore((s) =>
     clientId ? (s.idsByClientId[clientId] ?? EMPTY_IDS) : EMPTY_IDS
@@ -90,6 +95,8 @@ export function ClientHomePage() {
     await Promise.all([
       fetchSessionsByClient(clientId, {
         queryKey: `client-home:${clientId}`,
+        includeTrainer: true,
+        includeExercisesAndSets: true,
         limit: 40,
       }),
       fetchAssignmentsByClient(clientId, { includeDays: true }),
@@ -123,6 +130,37 @@ export function ClientHomePage() {
     };
   }, [clientId, loadClientData]);
 
+  useEffect(() => {
+    if (!clientId) return;
+    const unsubscribe = subscribeToClientSessions(clientId, `client-home:${clientId}`);
+
+    const silentRefreshSessions = () => {
+      fetchSessionsByClient(clientId, {
+        queryKey: `client-home:${clientId}`,
+        includeTrainer: true,
+        includeExercisesAndSets: true,
+        silent: true,
+        limit: 40,
+      }).catch(() => {});
+    };
+
+    const intervalId = window.setInterval(silentRefreshSessions, 6_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        silentRefreshSessions();
+      }
+    };
+    window.addEventListener('focus', silentRefreshSessions);
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      unsubscribe();
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', silentRefreshSessions);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [clientId, subscribeToClientSessions, fetchSessionsByClient]);
+
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
@@ -136,10 +174,15 @@ export function ClientHomePage() {
 
   const homeData = useMemo(() => {
     const sessions = sessionIds.map((id) => sessionsById[id]).filter((s) => Boolean(s));
-    const inProgress =
-      sessions
-        .filter((s) => s.status === 'in_progress')
-        .sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0] ?? null;
+    const inProgressSessions = sessions
+      .filter((s) => s.status === 'in_progress')
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    const activeTrainerLedSessions = inProgressSessions.filter(
+      (s) => getSessionMode(s) === 'trainer_led'
+    );
+    const clientInProgress =
+      inProgressSessions.find((s) => getSessionMode(s) !== 'trainer_led') ?? null;
+    const inProgress = activeTrainerLedSessions[0] ?? clientInProgress;
 
     const completedSessions = sessions.filter((s) => s.status === 'completed');
     const weekStartMs = startOfWeek(new Date(), { weekStartsOn: 1 }).getTime();
@@ -177,6 +220,8 @@ export function ClientHomePage() {
     return {
       sessions,
       completedSessions,
+      activeTrainerLedSessions,
+      clientInProgress,
       inProgress,
       activeAssignment,
       planDays,
@@ -202,6 +247,14 @@ export function ClientHomePage() {
   ]);
 
   const handleStartSession = async (assignmentId: string, dayId: string) => {
+    const assignment = assignmentsById[assignmentId];
+    const day = assignment
+      ? (daysByVersionId[assignment.plan_version_id] ?? EMPTY_DAYS).find((x) => x.id === dayId)
+      : null;
+    if (resolvePlanDaySessionMode(assignment, day) === 'trainer_led') {
+      toast.error('This session is trainer-led and can only be started by your trainer.');
+      return;
+    }
     try {
       const sessionId = await startWorkoutSession({
         plan_assignment_id: assignmentId,
@@ -215,6 +268,24 @@ export function ClientHomePage() {
   };
 
   const d = homeData;
+  const liveTrainerSession = d.activeTrainerLedSessions[0] ?? null;
+  const liveTrainerSetsStats = useMemo(() => {
+    if (!liveTrainerSession?.workout_exercises) return null;
+    const workingSets = liveTrainerSession.workout_exercises
+      .filter((ex) => !ex.is_skipped)
+      .flatMap((ex) => ex.workout_sets ?? [])
+      .filter((s) => s.set_type === 'working');
+    if (workingSets.length === 0) return null;
+    const done = workingSets.filter((s) => s.is_completed).length;
+    return { done, total: workingSets.length };
+  }, [liveTrainerSession]);
+  const inProgressIsTrainerLed = d.inProgress
+    ? getSessionMode(d.inProgress) === 'trainer_led'
+    : false;
+  const todaysDayIsTrainerLed =
+    d.activeAssignment && d.todaysDay
+      ? resolvePlanDaySessionMode(d.activeAssignment, d.todaysDay) === 'trainer_led'
+      : false;
   const isLoading =
     initialLoading &&
     !d.inProgress &&
@@ -382,6 +453,52 @@ export function ClientHomePage() {
   if (isMobile) {
     return (
       <div className="flex flex-col bg-card">
+        {/* Prominent Live Trainer-Led Session Block (always visible above tabs) */}
+        {liveTrainerSession && (
+          <section
+            aria-label="Active trainer-led session"
+            className="border-b border-emerald-500/30 bg-emerald-500/10 px-4 py-3.5"
+          >
+            <div className="rounded-2xl border border-emerald-500/40 bg-card p-4 shadow-sm space-y-3">
+              <div className="flex items-start gap-3">
+                <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-xs">
+                  <Radio className="size-6 animate-pulse" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-white">
+                      <span className="size-1.5 rounded-full bg-white animate-ping" />
+                      Live Now
+                    </span>
+                    <Badge variant="navy" className="text-[10px]">
+                      Trainer-led
+                    </Badge>
+                  </div>
+                  <h2 className="mt-1.5 text-lg font-extrabold leading-tight text-foreground">
+                    {liveTrainerSession.title}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground-1">
+                    {liveTrainerSession.trainer?.full_name
+                      ? `${liveTrainerSession.trainer.full_name} is leading your workout live.`
+                      : 'Your trainer is leading your workout live.'}{' '}
+                    View-only — trainer logs all sets.
+                  </p>
+                  {liveTrainerSetsStats && (
+                    <p className="mt-1 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                      {liveTrainerSetsStats.done} / {liveTrainerSetsStats.total} working sets logged
+                    </p>
+                  )}
+                </div>
+              </div>
+              <Button size="lg" asChild className="w-full bg-emerald-600 hover:bg-emerald-700 text-white">
+                <Link to={`/client/workouts/log/${liveTrainerSession.id}`}>
+                  <Eye className="size-5" /> Watch Live Session
+                </Link>
+              </Button>
+            </div>
+          </section>
+        )}
+
         {/* Top Full-Width Segmented Tab Switcher */}
         <div className="border-b border-line-2 bg-background-1/60 px-4 py-3">
           <div
@@ -448,23 +565,37 @@ export function ClientHomePage() {
                 <div className="space-y-4">
                   <div className="flex items-start gap-3.5">
                     <div className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm">
-                      <Play className="size-7 fill-current" />
+                      {inProgressIsTrainerLed ? (
+                        <Radio className="size-7 animate-pulse" />
+                      ) : (
+                        <Play className="size-7 fill-current" />
+                      )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <Badge variant="solid" className="mb-1.5 text-[11px] uppercase tracking-wider">
-                        In Progress
+                        {inProgressIsTrainerLed ? 'Live · Trainer-led' : 'In Progress'}
                       </Badge>
                       <h1 className="text-2xl font-extrabold leading-tight tracking-tight text-foreground">
                         {d.inProgress.title}
                       </h1>
                       <p className="mt-1 text-sm text-muted-foreground-1">
-                        Sets autosaved — pick up right where you left off.
+                        {inProgressIsTrainerLed
+                          ? 'Your trainer is leading this session — view live updates (read-only).'
+                          : 'Sets autosaved — pick up right where you left off.'}
                       </p>
                     </div>
                   </div>
                   <Button size="lg" asChild className="w-full">
                     <Link to={`/client/workouts/log/${d.inProgress.id}`}>
-                      <Play className="size-5 fill-current" /> Resume Workout
+                      {inProgressIsTrainerLed ? (
+                        <>
+                          <Eye className="size-5" /> Watch Live
+                        </>
+                      ) : (
+                        <>
+                          <Play className="size-5 fill-current" /> Resume Workout
+                        </>
+                      )}
                     </Link>
                   </Button>
                 </div>
@@ -475,11 +606,14 @@ export function ClientHomePage() {
                       <Dumbbell className="size-7" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold uppercase tracking-widest text-primary">
-                        {d.todaysDay.day_of_week === new Date().getDay()
-                          ? "Today's Workout"
-                          : 'Up Next'}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-xs font-bold uppercase tracking-widest text-primary">
+                          {d.todaysDay.day_of_week === new Date().getDay()
+                            ? "Today's Workout"
+                            : 'Up Next'}
+                        </p>
+                        {todaysDayIsTrainerLed && <Badge variant="navy">Trainer-led</Badge>}
+                      </div>
                       <h1 className="mt-0.5 text-2xl font-extrabold leading-tight tracking-tight text-foreground">
                         {d.todaysDay.name}
                       </h1>
@@ -491,17 +625,24 @@ export function ClientHomePage() {
                       </p>
                     </div>
                   </div>
-                  <Button
-                    size="lg"
-                    className="w-full"
-                    disabled={startingSession}
-                    onClick={() =>
-                      handleStartSession(d.activeAssignment!.id, d.todaysDay!.id)
-                    }
-                  >
-                    <Play className="size-5 fill-current" />
-                    {startingSession ? 'Starting...' : 'Start Workout'}
-                  </Button>
+                  {todaysDayIsTrainerLed ? (
+                    <div className="flex items-center gap-2 rounded-2xl border border-line-2 bg-card/80 px-4 py-3 text-sm font-semibold text-muted-foreground-1">
+                      <Lock className="size-4 shrink-0 text-primary" />
+                      <span>Trainer-led session — waiting for your trainer to start.</span>
+                    </div>
+                  ) : (
+                    <Button
+                      size="lg"
+                      className="w-full"
+                      disabled={startingSession}
+                      onClick={() =>
+                        handleStartSession(d.activeAssignment!.id, d.todaysDay!.id)
+                      }
+                    >
+                      <Play className="size-5 fill-current" />
+                      {startingSession ? 'Starting...' : 'Start Workout'}
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <div className="flex items-center gap-4 py-2">
@@ -781,14 +922,23 @@ export function ClientHomePage() {
             View plan
           </Link>
 
-          {d.inProgress ? (
+          {liveTrainerSession ? (
             <Link
-              to={`/client/workouts/log/${d.inProgress.id}`}
+              to={`/client/workouts/log/${liveTrainerSession.id}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 mobile:min-h-11 mobile:px-4 mobile:text-sm"
+            >
+              <Radio className="size-3.5 animate-pulse" />
+              Watch live session
+              <ChevronRight className="size-3.5" />
+            </Link>
+          ) : d.clientInProgress ? (
+            <Link
+              to={`/client/workouts/log/${d.clientInProgress.id}`}
               className="inline-flex items-center gap-1 rounded-full border border-[#EDD89A] bg-[#FDF8E6] px-3.5 py-1.5 text-xs font-medium text-[#9A6818] transition-colors hover:bg-[#FAF0D1] dark:border-[#DFB548]/35 dark:bg-[#DFB548]/12 dark:text-[#EBC86A] mobile:min-h-11 mobile:px-4 mobile:text-sm"
             >
               Resume workout <ChevronRight className="size-3.5" />
             </Link>
-          ) : d.activeAssignment && d.todaysDay ? (
+          ) : d.activeAssignment && d.todaysDay && !todaysDayIsTrainerLed ? (
             <button
               type="button"
               disabled={startingSession}
@@ -820,35 +970,106 @@ export function ClientHomePage() {
             </div>
           ) : (
             <>
+              {/* Dedicated Live Trainer-Led Session Block */}
+              {liveTrainerSession && (
+                <section
+                  aria-label="Active trainer-led session"
+                  className="border-b border-emerald-500/30 bg-emerald-500/10 px-5 py-4 sm:px-6"
+                >
+                  <div className="flex flex-col gap-4 rounded-2xl border border-emerald-500/40 bg-card p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-start gap-3.5">
+                      <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+                        <Radio className="size-6 animate-pulse" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-white">
+                            <span className="size-1.5 rounded-full bg-white animate-ping" />
+                            Live Now
+                          </span>
+                          <Badge variant="navy" className="text-[10px]">
+                            Trainer-led
+                          </Badge>
+                          <Badge variant="outline" className="text-[10px]">
+                            Read-only
+                          </Badge>
+                        </div>
+                        <h2 className="mt-1 text-base font-extrabold text-foreground">
+                          {liveTrainerSession.title}
+                        </h2>
+                        <p className="mt-0.5 text-xs text-muted-foreground-1">
+                          {liveTrainerSession.trainer?.full_name
+                            ? `${liveTrainerSession.trainer.full_name} has started your training session.`
+                            : 'Your trainer has started your training session.'}{' '}
+                          Follow live updates as sets are logged.
+                          {liveTrainerSetsStats
+                            ? ` · ${liveTrainerSetsStats.done}/${liveTrainerSetsStats.total} working sets logged`
+                            : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      asChild
+                      className="w-full shrink-0 bg-emerald-600 text-white hover:bg-emerald-700 sm:w-auto"
+                    >
+                      <Link to={`/client/workouts/log/${liveTrainerSession.id}`}>
+                        <Eye className="size-4" /> Watch Live Session
+                      </Link>
+                    </Button>
+                  </div>
+                </section>
+              )}
+
               {/* Today's Workout / Resume Spotlight */}
               <div className="border-b border-line-2 bg-background-1/40 px-5 py-4 sm:px-6">
-                {d.inProgress ? (
+                {d.clientInProgress ? (
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <Badge variant="solid" className="mb-1.5 text-[10px]">
                         In Progress
                       </Badge>
                       <h2 className="text-base font-bold text-foreground">
-                        {d.inProgress.title}
+                        {d.clientInProgress.title}
                       </h2>
                       <p className="text-xs text-muted-foreground-1">
                         Pick up right where you left off — your sets are autosaved.
                       </p>
                     </div>
                     <Button size="sm" asChild className="w-full sm:w-auto">
-                      <Link to={`/client/workouts/log/${d.inProgress.id}`}>
+                      <Link to={`/client/workouts/log/${d.clientInProgress.id}`}>
                         <Play className="size-3.5 fill-current" /> Resume Workout
                       </Link>
                     </Button>
                   </div>
+                ) : liveTrainerSession ? (
+                  <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground-1">
+                    <span className="flex items-center gap-2 font-medium text-foreground">
+                      <Lock className="size-3.5 text-primary" />
+                      Trainer-led session in progress — your trainer controls starting, logging, and finishing.
+                    </span>
+                    <Link
+                      to={`/client/workouts/log/${liveTrainerSession.id}`}
+                      className="shrink-0 font-semibold text-primary hover:underline"
+                    >
+                      Open live view
+                    </Link>
+                  </div>
                 ) : d.activeAssignment && d.todaysDay ? (
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                      <Badge className="mb-1.5 text-[10px]">
-                        {d.todaysDay.day_of_week === new Date().getDay()
-                          ? "Today's Workout"
-                          : 'Up Next'}
-                      </Badge>
+                      <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                        <Badge className="text-[10px]">
+                          {d.todaysDay.day_of_week === new Date().getDay()
+                            ? "Today's Workout"
+                            : 'Up Next'}
+                        </Badge>
+                        {todaysDayIsTrainerLed && (
+                          <Badge variant="navy" className="text-[10px]">
+                            Trainer-led
+                          </Badge>
+                        )}
+                      </div>
                       <h2 className="text-base font-bold text-foreground">
                         {d.todaysDay.name}
                       </h2>
@@ -860,17 +1081,24 @@ export function ClientHomePage() {
                           : ''}
                       </p>
                     </div>
-                    <Button
-                      size="sm"
-                      className="w-full sm:w-auto"
-                      disabled={startingSession}
-                      onClick={() =>
-                        handleStartSession(d.activeAssignment!.id, d.todaysDay!.id)
-                      }
-                    >
-                      <Play className="size-3.5 fill-current" />
-                      {startingSession ? 'Starting...' : 'Start Workout'}
-                    </Button>
+                    {todaysDayIsTrainerLed ? (
+                      <div className="inline-flex items-center gap-1.5 rounded-xl border border-line-2 bg-card px-3 py-2 text-xs font-medium text-muted-foreground-1">
+                        <Lock className="size-3.5 text-primary" />
+                        <span>Waiting for trainer to start</span>
+                      </div>
+                    ) : (
+                      <Button
+                        size="sm"
+                        className="w-full sm:w-auto"
+                        disabled={startingSession}
+                        onClick={() =>
+                          handleStartSession(d.activeAssignment!.id, d.todaysDay!.id)
+                        }
+                      >
+                        <Play className="size-3.5 fill-current" />
+                        {startingSession ? 'Starting...' : 'Start Workout'}
+                      </Button>
+                    )}
                   </div>
                 ) : (
                   <div className="flex items-center gap-3 py-1">

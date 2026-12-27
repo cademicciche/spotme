@@ -150,7 +150,137 @@ begin
 end $$;
 
 -- ============================================================================
--- TEST 5: Ending relationship revokes trainer access to client data
+-- TEST 5: Session mode ('trainer_led' vs 'client_only') authorization & RLS
+-- ============================================================================
+do $$
+declare
+  v_ex_id uuid;
+  v_plan_id uuid;
+  v_ver_id uuid;
+  v_trainer_day_id uuid;
+  v_client_day_id uuid;
+  v_assign_id uuid;
+  v_trainer_session_id uuid;
+  v_client_session_id uuid;
+  v_trainer_set_id uuid;
+  v_client_set_id uuid;
+  v_failed boolean;
+  v_updated_rows int;
+  v_visible_count int;
+begin
+  -- Seed one custom exercise, plan, version, and two days (one trainer_led, one client_only)
+  perform pg_temp.act_as('11111111-1111-4111-8111-111111111111');
+  insert into public.exercises (owner_trainer_id, name, equipment, exercise_type, measurement_type)
+  values ('11111111-1111-4111-8111-111111111111', 'Test Squat', 'barbell', 'strength', 'weight_reps')
+  returning id into v_ex_id;
+
+  insert into public.workout_plans (trainer_id, name)
+  values ('11111111-1111-4111-8111-111111111111', 'Hybrid Program')
+  returning id into v_plan_id;
+
+  insert into public.plan_versions (plan_id, version_number, created_by)
+  values (v_plan_id, 1, '11111111-1111-4111-8111-111111111111')
+  returning id into v_ver_id;
+
+  insert into public.plan_days (plan_version_id, week_number, day_order, name, session_mode)
+  values (v_ver_id, 1, 0, 'Coach Strength Day', 'trainer_led')
+  returning id into v_trainer_day_id;
+
+  insert into public.plan_days (plan_version_id, week_number, day_order, name, session_mode)
+  values (v_ver_id, 1, 1, 'Solo Conditioning Day', 'client_only')
+  returning id into v_client_day_id;
+
+  insert into public.plan_exercises (plan_day_id, exercise_id, sort_order, working_sets, rep_min, rep_max)
+  values
+    (v_trainer_day_id, v_ex_id, 0, 2, 5, 5),
+    (v_client_day_id, v_ex_id, 0, 2, 8, 10);
+
+  update public.workout_plans set current_version_id = v_ver_id where id = v_plan_id;
+
+  v_assign_id := public.assign_workout_plan(
+    v_plan_id,
+    '33333333-3333-4333-8333-333333333333',
+    current_date,
+    'Hybrid plan'
+  );
+
+  -- Trainer CANNOT start a client_only day
+  v_failed := false;
+  begin
+    perform public.start_workout_session(v_assign_id, v_client_day_id, current_date);
+  exception when sqlstate '42501' then
+    v_failed := true;
+  end;
+  assert v_failed, 'Trainer must NOT be able to start a client_only session';
+
+  -- Client CANNOT start a trainer_led day
+  perform pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+  v_failed := false;
+  begin
+    perform public.start_workout_session(v_assign_id, v_trainer_day_id, current_date);
+  exception when sqlstate '42501' then
+    v_failed := true;
+  end;
+  assert v_failed, 'Client must NOT be able to start a trainer_led session';
+
+  -- Trainer CAN start a trainer_led day and log sets
+  perform pg_temp.act_as('11111111-1111-4111-8111-111111111111');
+  v_trainer_session_id := public.start_workout_session(v_assign_id, v_trainer_day_id, current_date);
+  select id into v_trainer_set_id from public.workout_sets where session_id = v_trainer_session_id limit 1;
+  update public.workout_sets set actual_weight_kg = 100, actual_reps = 5, is_completed = true where id = v_trainer_set_id;
+  get diagnostics v_updated_rows = row_count;
+  assert v_updated_rows = 1, 'Trainer must be able to log sets on a trainer_led session';
+
+  -- Client CAN read the live trainer_led session and sets, but CANNOT modify or complete it
+  perform pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+  select count(*) into v_visible_count from public.workout_sets where session_id = v_trainer_session_id and is_completed = true;
+  assert v_visible_count = 1, 'Client must be able to see live updates on a trainer_led session';
+
+  update public.workout_sets set actual_reps = 99 where id = v_trainer_set_id;
+  get diagnostics v_updated_rows = row_count;
+  assert v_updated_rows = 0, 'Client must NOT be able to update sets on a trainer_led session';
+
+  v_failed := false;
+  begin
+    perform public.complete_workout_session(v_trainer_session_id, 'client attempt');
+  exception when sqlstate '42501' then
+    v_failed := true;
+  end;
+  assert v_failed, 'Client must NOT be able to complete a trainer_led session';
+
+  -- Trainer CAN complete the trainer_led session
+  perform pg_temp.act_as('11111111-1111-4111-8111-111111111111');
+  perform public.complete_workout_session(v_trainer_session_id, 'Strong session');
+
+  -- Client CAN start, log, and complete a client_only day; Trainer CANNOT log or complete it
+  perform pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+  v_client_session_id := public.start_workout_session(v_assign_id, v_client_day_id, current_date);
+  select id into v_client_set_id from public.workout_sets where session_id = v_client_session_id limit 1;
+  update public.workout_sets set actual_weight_kg = 60, actual_reps = 10, is_completed = true where id = v_client_set_id;
+  get diagnostics v_updated_rows = row_count;
+  assert v_updated_rows = 1, 'Client must be able to log sets on a client_only session';
+
+  perform pg_temp.act_as('11111111-1111-4111-8111-111111111111');
+  update public.workout_sets set actual_reps = 1 where id = v_client_set_id;
+  get diagnostics v_updated_rows = row_count;
+  assert v_updated_rows = 0, 'Trainer must NOT be able to update sets on a client_only session';
+
+  v_failed := false;
+  begin
+    perform public.complete_workout_session(v_client_session_id, 'trainer attempt');
+  exception when sqlstate '42501' then
+    v_failed := true;
+  end;
+  assert v_failed, 'Trainer must NOT be able to complete a client_only session';
+
+  perform pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+  perform public.complete_workout_session(v_client_session_id, 'Felt good');
+
+  perform pg_temp.reset_admin();
+end $$;
+
+-- ============================================================================
+-- TEST 6: Ending relationship revokes trainer access to client data
 -- ============================================================================
 do $$
 declare

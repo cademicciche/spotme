@@ -499,6 +499,7 @@ export function TrainerLayout() {
 
   // Dedicated Mobile Phone Shell matching the SpotMe Warm Stone / Terracotta Preline design
   if (isMobile) {
+    const isLoggingWorkout = location.pathname.startsWith('/trainer/workouts/log/');
     const isMoreRoute = TRAINER_MORE_ITEMS.some((item) =>
       location.pathname.startsWith(item.to)
     );
@@ -523,6 +524,7 @@ export function TrainerLayout() {
     return (
       <div className="flex min-h-dvh flex-col bg-background-1 text-foreground">
         {/* Compact Mobile Top Frame Bar matching the updated editorial header */}
+        {!isLoggingWorkout && (
         <header className="sticky top-0 z-30 border-b border-navbar-line bg-navbar/95 backdrop-blur-md safe-top">
           <div className="flex h-16 items-center justify-between gap-2 px-3.5">
             {backMeta ? (
@@ -625,22 +627,31 @@ export function TrainerLayout() {
             </div>
           )}
         </header>
+        )}
 
         {/* Dismissible Mobile PWA Install Banner */}
-        <PwaInstallBanner onOpenGuide={() => setInstallGuideOpen(true)} />
+        {!isLoggingWorkout && (
+          <PwaInstallBanner onOpenGuide={() => setInstallGuideOpen(true)} />
+        )}
 
         {/* Main Content Canvas */}
         <main
           className={cn(
-            'flex-1 bg-card pb-[calc(6.5rem+env(safe-area-inset-bottom))]',
-            isDashboardHome ? 'overflow-hidden' : 'px-4 pt-4'
+            'flex-1 bg-card',
+            isLoggingWorkout
+              ? 'px-0 pt-0 pb-[calc(7rem+env(safe-area-inset-bottom))]'
+              : isDashboardHome
+                ? 'overflow-hidden pb-[calc(6.5rem+env(safe-area-inset-bottom))]'
+                : 'px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))]'
           )}
         >
           <Outlet />
         </main>
 
         {/* Mobile Bottom Tab Navigation */}
-        <MobileBottomNav ariaLabel="Mobile trainer navigation" tabs={mobileTabs} />
+        {!isLoggingWorkout && (
+          <MobileBottomNav ariaLabel="Mobile trainer navigation" tabs={mobileTabs} />
+        )}
 
         {/* "More" Bottom Sheet */}
         <Dialog open={moreSheetOpen} onOpenChange={setMoreSheetOpen}>

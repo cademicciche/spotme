@@ -71,6 +71,7 @@ export function App() {
                     <Route path="plans" element={<TrainerPlansPage />} />
                     <Route path="plans/new" element={<PlanBuilderPage />} />
                     <Route path="plans/:planId" element={<PlanBuilderPage />} />
+                    <Route path="workouts/log/:sessionId" element={<WorkoutLoggerPage />} />
                     <Route path="exercises" element={<ExerciseLibraryPage />} />
                     <Route path="calendar" element={<TrainerCalendarPage />} />
                     <Route path="analytics" element={<TrainerAnalyticsPage />} />

@@ -18,6 +18,7 @@ export type ExerciseType = 'strength' | 'hypertrophy' | 'cardio' | 'mobility' | 
 export type ExerciseDifficulty = 'beginner' | 'intermediate' | 'advanced';
 export type PlanScheduleMode = 'weekly' | 'multi_week';
 export type AssignmentStatus = 'active' | 'paused' | 'completed' | 'archived';
+export type SessionMode = 'client_only' | 'trainer_led';
 export type WorkoutSessionStatus = 'not_started' | 'in_progress' | 'completed';
 export type WorkoutSetType = 'warmup' | 'working';
 export type AppointmentStatus = 'scheduled' | 'completed' | 'cancelled' | 'no_show';
@@ -140,6 +141,7 @@ export interface PlanDay {
   name: string;
   notes: string;
   is_rest_day: boolean;
+  session_mode?: SessionMode;
   plan_exercises?: PlanExercise[];
 }
 
@@ -192,6 +194,7 @@ export interface WorkoutSession {
   title: string;
   scheduled_date: string | null;
   status: WorkoutSessionStatus;
+  session_mode?: SessionMode;
   prescription_snapshot: Record<string, unknown>;
   started_at: string | null;
   completed_at: string | null;
@@ -206,6 +209,7 @@ export interface WorkoutSession {
   workout_exercises?: WorkoutExercise[];
   workout_feedback?: WorkoutFeedback[];
   client?: Profile;
+  trainer?: Pick<Profile, 'id' | 'full_name' | 'avatar_url'>;
 }
 
 export interface WorkoutExercise {
