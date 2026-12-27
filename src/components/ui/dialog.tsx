@@ -136,7 +136,7 @@ export function DialogContent({
 
   return createPortal(
     <div
-      className="hs-overlay open fixed inset-0 z-80 flex items-center justify-center overflow-x-hidden overflow-y-auto bg-black/55 p-4 backdrop-blur-[2px]"
+      className="hs-overlay open fixed inset-0 z-80 flex items-center justify-center overflow-x-hidden overflow-y-auto bg-black/55 p-4 backdrop-blur-[2px] mobile:items-end mobile:p-0"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -148,18 +148,24 @@ export function DialogContent({
       <div
         className={cn(
           'relative flex w-full max-w-lg max-h-[90dvh] flex-col overflow-y-auto rounded-xl border border-overlay-line bg-overlay p-5 text-foreground shadow-xl pointer-events-auto sm:p-6 hs-scrollbar',
+          'mobile:max-w-none mobile:max-h-[92dvh] mobile:rounded-t-3xl mobile:rounded-b-none mobile:border-x-0 mobile:border-b-0 mobile:px-5 mobile:pt-3 mobile:pb-[max(1.5rem,env(safe-area-inset-bottom))]',
           className
         )}
         {...props}
       >
+        {/* Mobile bottom-sheet drag handle */}
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-3 hidden h-1.5 w-11 shrink-0 rounded-full bg-border mobile:block"
+        />
         <button
           type="button"
           onClick={() => setOpen(false)}
           aria-label="Close dialog"
-          className="absolute end-4 top-4 inline-flex size-8 items-center justify-center rounded-full border border-transparent bg-surface text-surface-foreground hover:bg-surface-hover focus:outline-hidden focus:bg-surface-focus cursor-pointer"
+          className="absolute end-4 top-4 inline-flex size-8 items-center justify-center rounded-full border border-transparent bg-surface text-surface-foreground hover:bg-surface-hover focus:outline-hidden focus:bg-surface-focus cursor-pointer mobile:end-3 mobile:top-3 mobile:size-11"
         >
           <span className="sr-only">Close</span>
-          <X className="size-4" />
+          <X className="size-4 mobile:size-5" />
         </button>
         {children}
       </div>
@@ -205,7 +211,7 @@ export function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLD
   return (
     <div
       className={cn(
-        'mt-5 flex flex-col-reverse gap-2 border-t border-overlay-divider pt-4 sm:flex-row sm:justify-end',
+        'mt-5 flex flex-col-reverse gap-2 border-t border-overlay-divider pt-4 sm:flex-row sm:justify-end mobile:flex-col-reverse mobile:gap-2.5 mobile:[&>button]:w-full',
         className
       )}
       {...props}

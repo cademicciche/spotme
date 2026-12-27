@@ -220,17 +220,17 @@ export function DashboardRightPanel({
               type="button"
               onClick={() => setMonthDate((d) => subMonths(d, 1))}
               aria-label="Previous month"
-              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground-1 hover:bg-surface hover:text-foreground cursor-pointer"
+              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground-1 hover:bg-surface hover:text-foreground cursor-pointer mobile:size-10 mobile:rounded-xl"
             >
-              <ChevronLeft className="size-3.5" />
+              <ChevronLeft className="size-3.5 mobile:size-4.5" />
             </button>
             <button
               type="button"
               onClick={() => setMonthDate((d) => addMonths(d, 1))}
               aria-label="Next month"
-              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground-1 hover:bg-surface hover:text-foreground cursor-pointer"
+              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground-1 hover:bg-surface hover:text-foreground cursor-pointer mobile:size-10 mobile:rounded-xl"
             >
-              <ChevronRight className="size-3.5" />
+              <ChevronRight className="size-3.5 mobile:size-4.5" />
             </button>
           </div>
         </div>
@@ -266,7 +266,7 @@ export function DashboardRightPanel({
                   }
                   aria-label={format(day, 'MMMM d, yyyy')}
                   className={cn(
-                    'relative mx-auto flex size-8 flex-col items-center justify-center rounded-lg text-xs transition-colors cursor-pointer',
+                    'relative mx-auto flex size-8 flex-col items-center justify-center rounded-lg text-xs transition-colors cursor-pointer mobile:size-10 mobile:min-h-11 mobile:rounded-xl mobile:text-sm',
                     !inMonth && 'text-muted-foreground-1/45',
                     inMonth && !isToday && !isSelected && 'text-foreground hover:bg-surface',
                     isToday &&
@@ -335,7 +335,7 @@ export function DashboardRightPanel({
             <div className="space-y-2">
               {displayedAgenda.map((ev) => {
                 const rowContent = (
-                  <div className="flex items-center gap-2.5 rounded-lg border border-line-2 bg-card px-2.5 py-2 transition-colors hover:bg-layer-hover">
+                  <div className="flex items-center gap-2.5 rounded-lg border border-line-2 bg-card px-2.5 py-2 transition-colors hover:bg-layer-hover mobile:min-h-14 mobile:rounded-xl mobile:px-3 mobile:py-2.5">
                     {ev.avatarName ? (
                       <UserAvatar
                         name={ev.avatarName}
@@ -386,7 +386,7 @@ export function DashboardRightPanel({
 
           <Link
             to={calendarLinkTo}
-            className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline mobile:min-h-11 mobile:text-sm"
           >
             View all <ChevronRight className="size-3.5" />
           </Link>
@@ -414,9 +414,9 @@ export function DashboardRightPanel({
           <Link
             to={goalsLinkTo}
             aria-label={goalsLinkLabel}
-            className="inline-flex size-8 items-center justify-center rounded-full border border-line-2 text-muted-foreground-1 transition-colors hover:bg-surface hover:text-foreground"
+            className="inline-flex size-8 items-center justify-center rounded-full border border-line-2 text-muted-foreground-1 transition-colors hover:bg-surface hover:text-foreground mobile:size-11"
           >
-            <ArrowUpRight className="size-3.5" />
+            <ArrowUpRight className="size-3.5 mobile:size-4.5" />
           </Link>
         </div>
 

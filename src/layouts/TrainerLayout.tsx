@@ -12,23 +12,29 @@ import {
   BarChart3,
   Bell,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   Dumbbell,
   LayoutDashboard,
   LayoutGrid,
   LogOut,
   Moon,
+  MoreHorizontal,
   PanelLeft,
   PanelLeftClose,
   PlusCircle,
   Search,
   Settings,
+  Smartphone,
   Sun,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/BrandLogo';
+import { MobileBottomNav, type MobileNavTab } from '@/components/MobileBottomNav';
+import { PwaInstallBanner, PwaInstallDialog } from '@/components/pwa/PwaInstallGuide';
 import {
   CommandSearchDialog,
   type CommandSearchItem,
@@ -38,9 +44,18 @@ import {
   type BreadcrumbSelectorAction,
   type BreadcrumbSelectorOption,
 } from '@/components/dashboard/TopbarBreadcrumbSelector';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { UserAvatar } from '@/components/ui/feedback';
 import { useAuth } from '@/features/auth/AuthContext';
 import { InviteClientDialog } from '@/features/invitations/InviteClientDialog';
+import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { useTheme } from '@/hooks/useTheme';
 import { cn } from '@/lib/utils';
 import { useNotificationsStore, useTrainerClientsStore } from '@/stores';
@@ -70,9 +85,27 @@ const SIDEBAR_GROUPS = [
   },
 ] as const;
 
+const TRAINER_MORE_ITEMS = [
+  { to: '/trainer/exercises', label: 'Exercise Library', icon: Dumbbell },
+  { to: '/trainer/analytics', label: 'Analytics', icon: BarChart3 },
+  { to: '/trainer/notifications', label: 'Notifications', icon: Bell },
+  { to: '/trainer/settings', label: 'Settings', icon: Settings },
+] as const;
+
+function getTrainerMobileBackMeta(pathname: string): { label: string; to: string } | null {
+  if (/^\/trainer\/clients\/[^/]+/.test(pathname)) {
+    return { label: 'Client Details', to: '/trainer/clients' };
+  }
+  if (/^\/trainer\/plans\/[^/]+/.test(pathname)) {
+    return { label: 'Plan Builder', to: '/trainer/plans' };
+  }
+  return null;
+}
+
 export function TrainerLayout() {
   const { profile, signOut } = useAuth();
   const { resolvedTheme, toggleTheme } = useTheme();
+  const { isMobile } = useDeviceMode();
   const navigate = useNavigate();
   const location = useLocation();
   const params = useParams<{ clientId?: string }>();
@@ -80,6 +113,8 @@ export function TrainerLayout() {
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -258,8 +293,13 @@ export function TrainerLayout() {
     }
   };
 
+  useEffect(() => {
+    setMoreSheetOpen(false);
+  }, [location.pathname]);
+
   const handleSignOut = async () => {
     setAccountMenuOpen(false);
+    setMoreSheetOpen(false);
     await signOut();
     navigate('/login', { replace: true });
   };
@@ -457,6 +497,278 @@ export function TrainerLayout() {
     </div>
   );
 
+  // Dedicated Mobile Phone Shell matching the SpotMe Warm Stone / Terracotta Preline design
+  if (isMobile) {
+    const isMoreRoute = TRAINER_MORE_ITEMS.some((item) =>
+      location.pathname.startsWith(item.to)
+    );
+    const backMeta = getTrainerMobileBackMeta(location.pathname);
+
+    const mobileTabs: MobileNavTab[] = [
+      { type: 'link', to: '/trainer', label: 'Home', icon: LayoutDashboard, end: true },
+      { type: 'link', to: '/trainer/clients', label: 'Clients', icon: Users },
+      { type: 'link', to: '/trainer/plans', label: 'Plans', icon: ClipboardList },
+      { type: 'link', to: '/trainer/calendar', label: 'Calendar', icon: Calendar },
+      {
+        type: 'button',
+        id: 'trainer-more',
+        label: 'More',
+        icon: MoreHorizontal,
+        isActive: isMoreRoute || moreSheetOpen,
+        badgeCount: unreadCount,
+        onClick: () => setMoreSheetOpen(true),
+      },
+    ];
+
+    return (
+      <div className="flex min-h-dvh flex-col bg-background-1 text-foreground">
+        {/* Compact Mobile Top Frame Bar matching the updated editorial header */}
+        <header className="sticky top-0 z-30 border-b border-navbar-line bg-navbar/95 backdrop-blur-md safe-top">
+          <div className="flex h-16 items-center justify-between gap-2 px-3.5">
+            {backMeta ? (
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Link
+                  to={backMeta.to}
+                  aria-label="Go back"
+                  className="inline-flex size-12 shrink-0 items-center justify-center rounded-2xl text-foreground active:bg-sidebar-nav-active"
+                >
+                  <ChevronLeft className="size-6" />
+                </Link>
+                <span className="truncate font-display text-lg font-extrabold tracking-tight text-foreground">
+                  {backMeta.label}
+                </span>
+              </div>
+            ) : (
+              <Link
+                to="/trainer"
+                aria-label="SpotMe Trainer Home"
+                className="inline-flex shrink-0 items-center gap-x-2.5 rounded-xl px-1 focus:outline-hidden"
+              >
+                <BrandLogo
+                  variant="icon"
+                  size="md"
+                  animateIcon
+                  className="size-9 rounded-xl"
+                />
+                <span className="font-display text-lg font-extrabold tracking-tight text-foreground">
+                  Spot<span className="text-primary">Me</span>
+                </span>
+              </Link>
+            )}
+
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                aria-label="Search"
+                className="inline-flex size-12 items-center justify-center rounded-2xl text-muted-foreground-2 active:bg-sidebar-nav-active active:text-foreground cursor-pointer"
+              >
+                <Search className="size-5.5" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label="Toggle dark mode"
+                className="inline-flex size-12 items-center justify-center rounded-2xl text-muted-foreground-2 active:bg-sidebar-nav-active active:text-foreground cursor-pointer"
+              >
+                {resolvedTheme === 'dark' ? (
+                  <Sun className="size-5.5" />
+                ) : (
+                  <Moon className="size-5.5" />
+                )}
+              </button>
+              <Link
+                to="/trainer/notifications"
+                aria-label="Notifications"
+                className="relative inline-flex size-12 items-center justify-center rounded-2xl text-muted-foreground-2 active:bg-sidebar-nav-active active:text-foreground"
+              >
+                <Bell className="size-5.5" />
+                {unreadCount > 0 && (
+                  <span className="absolute end-1.5 top-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
+              </Link>
+            </div>
+          </div>
+
+          {/* Conditional Client Context Bar when viewing a specific client */}
+          {activeClientOption && (
+            <div className="flex items-center gap-1 border-t border-line-2 bg-navbar px-3 py-1">
+              <TopbarBreadcrumbSelector
+                heading="Clients"
+                ariaLabel="Select client"
+                activeOption={activeClientOption}
+                options={clientOptions}
+                onSelect={handleSelectClient}
+                showMonogram
+                actions={clientSelectorActions}
+              />
+              <span className="select-none text-sm text-line-4" aria-hidden="true">
+                /
+              </span>
+              <TopbarBreadcrumbSelector
+                heading="Views"
+                ariaLabel="Select client view"
+                activeOption={activeClientViewOption}
+                options={clientViewOptions}
+                onSelect={handleSelectClientView}
+                actions={[
+                  {
+                    id: 'schedule-client-session',
+                    label: 'Schedule session',
+                    icon: <PlusCircle className="size-4" />,
+                    onSelect: () => navigate(`/trainer/calendar?clientId=${activeClientId}`),
+                  },
+                ]}
+              />
+            </div>
+          )}
+        </header>
+
+        {/* Dismissible Mobile PWA Install Banner */}
+        <PwaInstallBanner onOpenGuide={() => setInstallGuideOpen(true)} />
+
+        {/* Main Content Canvas */}
+        <main
+          className={cn(
+            'flex-1 bg-card pb-[calc(6.5rem+env(safe-area-inset-bottom))]',
+            isDashboardHome ? 'overflow-hidden' : 'px-4 pt-4'
+          )}
+        >
+          <Outlet />
+        </main>
+
+        {/* Mobile Bottom Tab Navigation */}
+        <MobileBottomNav ariaLabel="Mobile trainer navigation" tabs={mobileTabs} />
+
+        {/* "More" Bottom Sheet */}
+        <Dialog open={moreSheetOpen} onOpenChange={setMoreSheetOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Coaching Menu</DialogTitle>
+              <DialogDescription>
+                Additional trainer tools and account controls
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4">
+              {/* Profile Summary + Quick Invite */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-line-2 bg-background-1/70 p-3.5">
+                <div className="flex min-w-0 items-center gap-3">
+                  <UserAvatar
+                    name={profile?.full_name ?? 'Trainer'}
+                    avatarUrl={profile?.avatar_url}
+                    size="md"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-foreground">
+                      {profile?.full_name ?? 'Trainer'}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground-1">
+                      {profile?.email || 'Trainer'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreSheetOpen(false);
+                    setInviteOpen(true);
+                  }}
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full border border-[#EDD89A] bg-[#FDF8E6] px-3.5 text-xs font-semibold text-[#9A6818] active:bg-[#FAF0D1] dark:border-[#DFB548]/35 dark:bg-[#DFB548]/12 dark:text-[#EBC86A] cursor-pointer"
+                >
+                  <UserPlus className="size-3.5" />
+                  Invite
+                </button>
+              </div>
+
+              {/* Navigation Links */}
+              <nav className="space-y-1.5" aria-label="More trainer navigation">
+                {TRAINER_MORE_ITEMS.map(({ to, label, icon: Icon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    onClick={() => setMoreSheetOpen(false)}
+                    className={({ isActive }) =>
+                      cn(
+                        'flex min-h-[52px] items-center justify-between rounded-xl border px-4 py-3 text-[15px] font-medium transition-colors active:scale-[0.99]',
+                        isActive
+                          ? 'border-primary/25 bg-primary/10 font-semibold text-primary'
+                          : 'border-line-2 bg-card text-foreground active:bg-layer-hover'
+                      )
+                    }
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon className="size-5 shrink-0" />
+                      {label}
+                    </span>
+                    <span className="flex items-center gap-2">
+                      {label === 'Notifications' && unreadCount > 0 && (
+                        <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-2 text-xs font-bold text-primary-foreground">
+                          {unreadCount > 99 ? '99+' : unreadCount}
+                        </span>
+                      )}
+                      <ChevronRight className="size-4 text-muted-foreground-1" />
+                    </span>
+                  </NavLink>
+                ))}
+              </nav>
+
+              {/* Install App Trigger */}
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreSheetOpen(false);
+                  setInstallGuideOpen(true);
+                }}
+                className="flex min-h-[52px] w-full items-center justify-between rounded-xl border border-primary/25 bg-primary/8 px-4 py-3 text-[15px] font-semibold text-primary transition-colors active:scale-[0.99] cursor-pointer"
+              >
+                <span className="flex items-center gap-3">
+                  <Smartphone className="size-5 shrink-0" />
+                  Install SpotMe App (iOS &amp; Android)
+                </span>
+                <ChevronRight className="size-4" />
+              </button>
+
+              {/* Quick Account Actions */}
+              <div className="grid grid-cols-2 gap-2.5 border-t border-overlay-divider pt-3">
+                <Button variant="outline" onClick={toggleTheme}>
+                  {resolvedTheme === 'dark' ? (
+                    <>
+                      <Sun className="size-4" /> Light Mode
+                    </>
+                  ) : (
+                    <>
+                      <Moon className="size-4" /> Dark Mode
+                    </>
+                  )}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={handleSignOut}
+                  className="text-destructive hover:text-destructive"
+                >
+                  <LogOut className="size-4" /> Sign out
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        <CommandSearchDialog
+          open={searchOpen}
+          onOpenChange={setSearchOpen}
+          items={searchItems}
+          placeholder="Search clients, plans, or pages..."
+        />
+        <InviteClientDialog open={inviteOpen} onOpenChange={setInviteOpen} />
+        <PwaInstallDialog open={installGuideOpen} onOpenChange={setInstallGuideOpen} />
+      </div>
+    );
+  }
+
+  // Existing Desktop & Tablet Layout (unchanged)
   return (
     <div className="flex min-h-dvh flex-col bg-background-1 text-foreground">
       {/* Slim Full-Width Top Frame Bar matching Image 1, 2, 3 */}

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogOut, Moon, Save, Smartphone, Sun } from 'lucide-react';
+import { PwaInstallGuide } from '@/components/pwa/PwaInstallGuide';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -175,12 +176,9 @@ export function SettingsAndProfilePage() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Smartphone className="h-4 w-4 text-primary" /> Install SpotMe App (PWA)
-            </CardTitle>
+            <CardTitle>Account</CardTitle>
             <CardDescription>
-              Use your browser&apos;s &ldquo;Add to Home Screen&rdquo; or &ldquo;Install App&rdquo;
-              option for full-screen mobile workout logging.
+              Sign out of your SpotMe session on this device.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -190,6 +188,22 @@ export function SettingsAndProfilePage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Animated iOS & Android PWA Installation Guide */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Smartphone className="h-4 w-4 text-primary" /> Install SpotMe App (PWA)
+          </CardTitle>
+          <CardDescription>
+            Follow the animated step-by-step guide to add SpotMe to your iOS or Android home screen
+            for full-screen, offline-ready workout logging.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <PwaInstallGuide />
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -73,7 +73,7 @@ export function CommandSearchDialog({
 
   return (
     <div
-      className="fixed inset-0 z-80 flex items-start justify-center px-4 pt-[12vh]"
+      className="fixed inset-0 z-80 flex items-start justify-center px-4 pt-[12vh] mobile:px-3 mobile:pt-[max(1rem,env(safe-area-inset-top))]"
       role="dialog"
       aria-modal="true"
       aria-label="Quick search"
@@ -84,23 +84,23 @@ export function CommandSearchDialog({
         aria-hidden="true"
       />
       <div className="relative z-10 w-full max-w-lg overflow-hidden rounded-2xl border border-overlay-line bg-overlay shadow-2xl">
-        <div className="flex items-center gap-x-2.5 border-b border-overlay-divider px-4 py-3">
-          <Search className="size-4 shrink-0 text-muted-foreground-1" />
+        <div className="flex items-center gap-x-2.5 border-b border-overlay-divider px-4 py-3 mobile:py-2.5">
+          <Search className="size-4 shrink-0 text-muted-foreground-1 mobile:size-5" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={placeholder}
-            className="w-full border-0 bg-transparent p-0 text-sm text-foreground placeholder:text-muted-foreground-1 focus:ring-0 focus:outline-hidden"
+            className="w-full border-0 bg-transparent p-0 text-sm text-foreground placeholder:text-muted-foreground-1 focus:ring-0 focus:outline-hidden mobile:text-base"
           />
           <button
             type="button"
             onClick={() => onOpenChange(false)}
             aria-label="Close search"
-            className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground-1 hover:bg-surface hover:text-foreground cursor-pointer"
+            className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground-1 hover:bg-surface hover:text-foreground cursor-pointer mobile:size-11 mobile:rounded-xl"
           >
-            <X className="size-4" />
+            <X className="size-4 mobile:size-5" />
           </button>
         </div>
 
@@ -125,7 +125,7 @@ export function CommandSearchDialog({
                         item.onSelect();
                       }}
                       className={cn(
-                        'flex w-full items-center justify-between gap-x-3 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-dropdown-item-hover cursor-pointer'
+                        'flex w-full items-center justify-between gap-x-3 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-dropdown-item-hover cursor-pointer mobile:min-h-12 mobile:rounded-xl mobile:px-3 mobile:py-2.5'
                       )}
                     >
                       <span className="flex min-w-0 items-center gap-x-2.5">

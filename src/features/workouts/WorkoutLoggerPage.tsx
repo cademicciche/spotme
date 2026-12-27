@@ -4,16 +4,21 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   CloudOff,
+  Dumbbell,
   Loader2,
   Minus,
   Pause,
   Plus,
   RefreshCw,
   SkipForward,
+  Square,
   Timer,
   Trophy,
+  X,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -29,6 +34,7 @@ import {
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Input, Textarea } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { loadOfflineQueue } from '@/lib/offlineQueue';
 import {
   calculateWorkingVolumeKg,
@@ -46,9 +52,18 @@ import { toast } from 'sonner';
 const EMPTY_EXERCISES: WorkoutExercise[] = [];
 const EMPTY_PREV_PERF: Record<string, string> = {};
 
+function formatHeroClock(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 export function WorkoutLoggerPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const { profile } = useAuth();
+  const { isMobile } = useDeviceMode();
   const navigate = useNavigate();
   const unit = profile?.preferred_unit ?? 'lb';
 
@@ -90,7 +105,21 @@ export function WorkoutLoggerPage() {
 
   const [finishModalOpen, setFinishModalOpen] = useState(false);
   const [summary, setSummary] = useState<CompletionSummary | null>(null);
+  const [expandedExIds, setExpandedExIds] = useState<Record<string, boolean>>({});
+  const autoExpandedForSession = useRef<string | null>(null);
   const debounceTimers = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    if (!session || exercises.length === 0 || autoExpandedForSession.current === session.id) return;
+    const firstIncomplete =
+      exercises.find(
+        (ex) => !ex.is_skipped && (ex.workout_sets ?? []).some((s) => !s.is_completed)
+      ) ?? exercises[0];
+    if (firstIncomplete) {
+      setExpandedExIds({ [firstIncomplete.id]: true });
+      autoExpandedForSession.current = session.id;
+    }
+  }, [session, exercises]);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -357,10 +386,619 @@ export function WorkoutLoggerPage() {
     );
   }
 
+  // Dedicated full-screen athletic mobile Workout Logger (Screenshot 1 inspired; desktop/tablet unchanged below)
+  if (isMobile) {
+    const totalWorkingSets = exercises
+      .filter((e) => !e.is_skipped)
+      .flatMap((e) => e.workout_sets ?? [])
+      .filter((s) => s.set_type === 'working').length;
+    const completedWorkingSets = Math.max(0, totalWorkingSets - incompleteWorkingSets);
+
+    const toggleExpandExercise = (id: string) => {
+      setExpandedExIds((prev) => ({ ...prev, [id]: !prev[id] }));
+    };
+
+    const triggerFinish = () => {
+      if (incompleteWorkingSets > 0) {
+        setFinishModalOpen(true);
+      } else {
+        handleCompleteWorkout();
+      }
+    };
+
+    return (
+      <div className="flex min-h-dvh flex-col bg-card text-foreground">
+        {/* Top Control Row (Screenshot 1 top bar: X close on left, sync + rest timer on right) */}
+        <div className="sticky top-0 z-30 border-b border-line-2 bg-card/95 px-4 pb-3 pt-3 backdrop-blur-md safe-top">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                toast.info('Workout paused — resume anytime from Home or Workouts');
+                navigate('/client/workouts');
+              }}
+              aria-label="Pause and exit to workouts"
+              className="inline-flex size-12 items-center justify-center rounded-2xl text-primary active:bg-surface cursor-pointer"
+            >
+              <X className="size-7 stroke-[2.25]" />
+            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={syncPendingQueue}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-layer-line bg-surface px-3.5 text-xs font-bold cursor-pointer"
+                title="Autosave sync status"
+              >
+                {syncState === 'saving' || syncState === 'retrying' ? (
+                  <>
+                    <Loader2 className="size-3.5 animate-spin text-primary" />
+                    <span>{syncState === 'retrying' ? 'Retrying...' : 'Saving...'}</span>
+                  </>
+                ) : syncState === 'offline' ? (
+                  <>
+                    <CloudOff className="size-3.5 text-amber-600" />
+                    <span className="text-amber-700 dark:text-amber-300">
+                      Offline ({pendingQueueCount})
+                    </span>
+                  </>
+                ) : syncState === 'error' ? (
+                  <>
+                    <RefreshCw className="size-3.5 text-destructive" />
+                    <span className="text-destructive">Retry ({pendingQueueCount})</span>
+                  </>
+                ) : (
+                  <>
+                    <Cloud className="size-3.5 text-emerald-600" />
+                    <span className="text-emerald-700 dark:text-emerald-400">Saved</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                aria-label="Start rest timer"
+                onClick={() => {
+                  const sec = restTotalSec || 90;
+                  setRestTotalSec(sec);
+                  setRestRemainingSec(sec);
+                }}
+                className="inline-flex size-12 items-center justify-center rounded-2xl bg-surface text-foreground active:bg-surface-hover cursor-pointer"
+              >
+                <Timer className="size-5.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Centered Oversized Framed Elapsed Clock (Screenshot 1 centerpiece) */}
+          <div className="mt-2 flex justify-center">
+            <div
+              aria-label="Elapsed workout timer"
+              className="inline-flex min-w-[232px] items-center justify-center rounded-2xl border-2 border-primary bg-background-1/70 px-6 py-2.5 shadow-2xs"
+            >
+              <span className="font-display text-5xl font-black italic tracking-tight tabular-nums text-foreground">
+                {formatHeroClock(elapsedSec)}
+              </span>
+            </div>
+          </div>
+
+          {/* Active Rest Countdown Banner */}
+          {restRemainingSec > 0 && (
+            <div className="mt-3 flex items-center justify-between rounded-2xl bg-primary px-4 py-3 text-primary-foreground shadow-sm">
+              <div className="flex items-center gap-2.5">
+                <Timer className="size-5" />
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-widest opacity-85">
+                    Rest Timer
+                  </p>
+                  <p className="font-display text-2xl font-black italic leading-none tabular-nums">
+                    {formatDuration(restRemainingSec)}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRestRemainingSec((s) => s + 15)}
+                  className="min-h-11 rounded-xl bg-white/20 px-4 text-sm font-extrabold active:bg-white/30 cursor-pointer"
+                >
+                  +15s
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRestRemainingSec(0)}
+                  className="min-h-11 rounded-xl bg-white/20 px-4 text-sm font-extrabold active:bg-white/30 cursor-pointer"
+                >
+                  Skip
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Exercise Count & Live Volume Bar */}
+        <div className="flex items-baseline justify-between gap-3 px-4 pb-3 pt-4">
+          <h1 className="font-display text-2xl font-extrabold italic tracking-tight text-foreground">
+            {exercises.length} exercise{exercises.length === 1 ? '' : 's'}
+          </h1>
+          <span className="font-display text-base font-extrabold tabular-nums text-primary">
+            {formatVolume(liveVolumeKg, unit)}
+          </span>
+        </div>
+
+        {/* Full-Bleed Workout Section Bar (Screenshot 1 "Warm-Up | +3 Minutes" style) */}
+        <div className="flex items-center justify-between gap-2 border-y border-line-2 bg-surface/80 px-4 py-3">
+          <span className="truncate text-lg font-extrabold text-foreground">{session.title}</span>
+          <span className="shrink-0 text-sm font-extrabold text-primary">
+            {completedWorkingSets}/{totalWorkingSets} Sets
+          </span>
+        </div>
+
+        {/* Connected Vertical Timeline Exercise List */}
+        <div className="relative flex-1 px-4 pt-3">
+          {exercises.length > 1 && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-12 left-[47px] top-12 w-0.5 bg-line-3"
+            />
+          )}
+
+          <div className="space-y-3">
+            {exercises.map((ex) => {
+              const exSets = ex.workout_sets ?? [];
+              const doneSets = exSets.filter((s) => s.is_completed).length;
+              const allDone = exSets.length > 0 && doneSets === exSets.length;
+              const isExpanded = Boolean(expandedExIds[ex.id]);
+              const prevText = ex.exercise_id ? prevPerfMap[ex.exercise_id] : null;
+
+              return (
+                <div
+                  key={ex.id}
+                  className={`relative rounded-2xl transition-colors ${
+                    ex.is_skipped ? 'opacity-55' : ''
+                  }`}
+                >
+                  {/* Large Timeline Exercise Row */}
+                  <button
+                    type="button"
+                    onClick={() => toggleExpandExercise(ex.id)}
+                    aria-expanded={isExpanded}
+                    className="flex min-h-[90px] w-full items-center gap-4 py-2 text-left cursor-pointer"
+                  >
+                    {/* Large 64x64 Visual Tile on Timeline */}
+                    <div
+                      className={`relative z-10 flex size-16 shrink-0 items-center justify-center rounded-2xl border-2 transition-colors ${
+                        allDone
+                          ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : isExpanded
+                            ? 'border-primary bg-primary/14 text-primary'
+                            : 'border-line-2 bg-surface text-foreground'
+                      }`}
+                    >
+                      {allDone ? (
+                        <Check className="size-8 stroke-[2.5]" />
+                      ) : (
+                        <Dumbbell className="size-7" />
+                      )}
+                      <span className="absolute -bottom-1.5 -right-1.5 rounded-lg border border-card bg-inverse px-1.5 py-0.5 text-[10px] font-black tabular-nums text-foreground-inverse">
+                        {doneSets}/{exSets.length}
+                      </span>
+                    </div>
+
+                    {/* Oversized Title + Uppercase Prescription */}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {ex.superset_group && (
+                          <Badge variant="default" className="text-[10px]">
+                            Superset {ex.superset_group}
+                          </Badge>
+                        )}
+                        {ex.is_skipped && <Badge variant="warning">Skipped</Badge>}
+                      </div>
+                      <p className="truncate text-[18px] font-extrabold leading-snug text-foreground">
+                        {ex.exercise_name}
+                      </p>
+                      <p className="mt-0.5 text-xs font-bold uppercase tracking-wider text-muted-foreground-1">
+                        {ex.prescribed_sets} SETS ·{' '}
+                        {formatRepRange(ex.prescribed_rep_min, ex.prescribed_rep_max)} REPS
+                        {ex.prescribed_weight_kg
+                          ? ` · ${formatWeight(ex.prescribed_weight_kg, unit)}`
+                          : ''}
+                      </p>
+                      {prevText && (
+                        <p className="mt-0.5 text-xs font-bold text-primary">Prev: {prevText}</p>
+                      )}
+                    </div>
+
+                    <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground-1">
+                      {isExpanded ? (
+                        <ChevronUp className="size-5.5" />
+                      ) : (
+                        <ChevronDown className="size-5.5" />
+                      )}
+                    </span>
+                  </button>
+
+                  {/* Expanded Oversized Set Logger */}
+                  {isExpanded && !ex.is_skipped && (
+                    <div className="mt-1 space-y-3 rounded-2xl border border-card-line bg-background-1/65 p-3.5">
+                      {ex.prescribed_notes && (
+                        <p className="rounded-xl bg-surface px-3.5 py-2.5 text-sm text-foreground">
+                          <span className="font-bold text-primary">Coach cue:</span>{' '}
+                          {ex.prescribed_notes}
+                        </p>
+                      )}
+
+                      {exSets.map((set) => {
+                        const weightDisplay = kgToDisplay(set.actual_weight_kg, unit);
+                        const step = unit === 'lb' ? 5 : 2.5;
+                        const targetLabel =
+                          ex.measurement_type === 'duration'
+                            ? set.prescribed_duration_sec
+                              ? formatDuration(set.prescribed_duration_sec)
+                              : null
+                            : ex.measurement_type === 'distance_duration'
+                              ? [
+                                  set.prescribed_distance_m
+                                    ? `${set.prescribed_distance_m}m`
+                                    : null,
+                                  set.prescribed_duration_sec
+                                    ? formatDuration(set.prescribed_duration_sec)
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ') || null
+                              : [
+                                  set.prescribed_weight_kg
+                                    ? formatWeight(set.prescribed_weight_kg, unit)
+                                    : null,
+                                  set.prescribed_reps ? `${set.prescribed_reps} reps` : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' × ') || null;
+
+                        return (
+                          <div
+                            key={set.id}
+                            className={`space-y-3 rounded-2xl border p-4 transition-colors ${
+                              set.is_completed
+                                ? 'border-emerald-500/45 bg-emerald-500/10'
+                                : 'border-layer-line bg-card'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <span className="text-base font-extrabold text-foreground">
+                                  {set.set_type === 'warmup' ? 'Warmup' : `Set #${set.set_number}`}
+                                </span>
+                                {targetLabel && (
+                                  <p className="truncate text-xs font-bold uppercase tracking-wider text-muted-foreground-1">
+                                    Target: {targetLabel}
+                                  </p>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => toggleSetComplete(ex, set)}
+                                aria-label={
+                                  set.is_completed
+                                    ? `Mark set ${set.set_number} incomplete`
+                                    : `Complete set ${set.set_number}`
+                                }
+                                className={`inline-flex h-12 min-w-[120px] shrink-0 items-center justify-center gap-1.5 rounded-2xl px-4 text-[15px] font-extrabold transition-all active:scale-95 cursor-pointer ${
+                                  set.is_completed
+                                    ? 'bg-emerald-600 text-white shadow-xs'
+                                    : 'border-2 border-primary/40 bg-primary/10 text-primary active:bg-primary active:text-primary-foreground'
+                                }`}
+                              >
+                                <Check className="size-5 stroke-[2.5]" />
+                                <span>{set.is_completed ? 'Done' : 'Log Set'}</span>
+                              </button>
+                            </div>
+
+                            {ex.measurement_type === 'weight_reps' && (
+                              <div>
+                                <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                                  Weight ({unit})
+                                </span>
+                                <div className="flex items-center gap-2.5">
+                                  <button
+                                    type="button"
+                                    aria-label="Decrease weight"
+                                    onClick={() => {
+                                      const current =
+                                        weightDisplay ??
+                                        kgToDisplay(set.prescribed_weight_kg, unit) ??
+                                        0;
+                                      const next = Math.max(0, current - step);
+                                      updateSetField(ex.id, set.id, {
+                                        actual_weight_kg: displayToKg(next, unit),
+                                      });
+                                    }}
+                                    className="flex size-13 shrink-0 items-center justify-center rounded-2xl border border-layer-line bg-surface text-foreground active:scale-95 cursor-pointer"
+                                  >
+                                    <Minus className="size-5" />
+                                  </button>
+                                  <Input
+                                    type="number"
+                                    inputMode="decimal"
+                                    step="0.5"
+                                    min={0}
+                                    aria-label={`Set ${set.set_number} weight in ${unit}`}
+                                    value={weightDisplay ?? ''}
+                                    placeholder={
+                                      set.prescribed_weight_kg
+                                        ? String(kgToDisplay(set.prescribed_weight_kg, unit))
+                                        : unit
+                                    }
+                                    onChange={(e) =>
+                                      updateSetField(ex.id, set.id, {
+                                        actual_weight_kg:
+                                          e.target.value === ''
+                                            ? null
+                                            : displayToKg(Number(e.target.value), unit),
+                                      })
+                                    }
+                                    className="h-13 flex-1 text-center text-xl font-black"
+                                  />
+                                  <button
+                                    type="button"
+                                    aria-label="Increase weight"
+                                    onClick={() => {
+                                      const current =
+                                        weightDisplay ??
+                                        kgToDisplay(set.prescribed_weight_kg, unit) ??
+                                        0;
+                                      updateSetField(ex.id, set.id, {
+                                        actual_weight_kg: displayToKg(current + step, unit),
+                                      });
+                                    }}
+                                    className="flex size-13 shrink-0 items-center justify-center rounded-2xl border border-layer-line bg-surface text-foreground active:scale-95 cursor-pointer"
+                                  >
+                                    <Plus className="size-5" />
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="grid grid-cols-2 gap-2.5">
+                              {(ex.measurement_type === 'weight_reps' ||
+                                ex.measurement_type === 'bodyweight_reps') && (
+                                <div>
+                                  <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                                    Reps
+                                  </span>
+                                  <Input
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={0}
+                                    aria-label={`Set ${set.set_number} reps`}
+                                    value={set.actual_reps ?? ''}
+                                    placeholder={set.prescribed_reps ?? 'Reps'}
+                                    onChange={(e) =>
+                                      updateSetField(ex.id, set.id, {
+                                        actual_reps:
+                                          e.target.value === '' ? null : Number(e.target.value),
+                                      })
+                                    }
+                                    className="h-13 text-center text-xl font-black"
+                                  />
+                                </div>
+                              )}
+
+                              {(ex.measurement_type === 'duration' ||
+                                ex.measurement_type === 'distance_duration') && (
+                                <div>
+                                  <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                                    Duration (sec)
+                                  </span>
+                                  <Input
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={0}
+                                    aria-label={`Set ${set.set_number} duration in seconds`}
+                                    value={set.actual_duration_sec ?? ''}
+                                    placeholder={
+                                      set.prescribed_duration_sec
+                                        ? String(set.prescribed_duration_sec)
+                                        : 'Sec'
+                                    }
+                                    onChange={(e) =>
+                                      updateSetField(ex.id, set.id, {
+                                        actual_duration_sec:
+                                          e.target.value === '' ? null : Number(e.target.value),
+                                      })
+                                    }
+                                    className="h-13 text-center text-xl font-black"
+                                  />
+                                </div>
+                              )}
+
+                              {ex.measurement_type === 'distance_duration' && (
+                                <div>
+                                  <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                                    Distance (m)
+                                  </span>
+                                  <Input
+                                    type="number"
+                                    inputMode="decimal"
+                                    min={0}
+                                    aria-label={`Set ${set.set_number} distance in meters`}
+                                    value={set.actual_distance_m ?? ''}
+                                    placeholder={
+                                      set.prescribed_distance_m
+                                        ? String(set.prescribed_distance_m)
+                                        : 'Meters'
+                                    }
+                                    onChange={(e) =>
+                                      updateSetField(ex.id, set.id, {
+                                        actual_distance_m:
+                                          e.target.value === '' ? null : Number(e.target.value),
+                                      })
+                                    }
+                                    className="h-13 text-center text-xl font-black"
+                                  />
+                                </div>
+                              )}
+
+                              <div>
+                                <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                                  RPE (1–10)
+                                </span>
+                                <Input
+                                  type="number"
+                                  inputMode="decimal"
+                                  min={1}
+                                  max={10}
+                                  step="0.5"
+                                  aria-label={`Set ${set.set_number} RPE`}
+                                  value={set.rpe ?? ''}
+                                  placeholder="—"
+                                  onChange={(e) =>
+                                    updateSetField(ex.id, set.id, {
+                                      rpe: e.target.value === '' ? null : Number(e.target.value),
+                                    })
+                                  }
+                                  className="h-13 text-center text-lg font-bold"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      <div className="grid grid-cols-3 gap-2 pt-1">
+                        <Button type="button" variant="soft" size="sm" onClick={() => addExtraSet(ex)}>
+                          <Plus className="size-4" /> Set
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            const sec = ex.prescribed_rest_seconds || 90;
+                            setRestTotalSec(sec);
+                            setRestRemainingSec(sec);
+                          }}
+                        >
+                          <Timer className="size-4" /> {ex.prescribed_rest_seconds || restTotalSec}s
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => toggleSkipExercise(ex)}
+                        >
+                          <SkipForward className="size-4" /> Skip
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {isExpanded && ex.is_skipped && (
+                    <div className="mt-1 flex items-center justify-between rounded-2xl border border-line-2 bg-surface/60 p-3.5">
+                      <span className="text-sm font-semibold text-muted-foreground-1">
+                        Exercise skipped
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => toggleSkipExercise(ex)}
+                      >
+                        Unskip
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Session Notes */}
+          <div className="mt-6 rounded-2xl border border-card-line bg-background-1/60 p-4">
+            <label
+              htmlFor="session-notes"
+              className="mb-2 block text-xs font-bold uppercase tracking-widest text-muted-foreground-1"
+            >
+              Workout Notes for Trainer
+            </label>
+            <Textarea
+              id="session-notes"
+              value={sessionNotes}
+              onChange={(e) => setSessionNotes(e.target.value)}
+              placeholder="How did energy, form, and weight feel today?"
+              className="min-h-[84px]"
+            />
+          </div>
+        </div>
+
+        {/* Centered Prominent Floating Circular Stop / Finish Action Bar (Screenshot 1 iconic FAB) */}
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-navbar-line bg-card/95 px-6 pt-2.5 backdrop-blur-lg shadow-[0_-6px_24px_rgba(23,22,20,0.12)] safe-bottom">
+          <div className="mx-auto flex max-w-md items-center justify-between">
+            <button
+              type="button"
+              onClick={() => {
+                toast.info('Workout paused — resume anytime from Home or Workouts');
+                navigate('/client');
+              }}
+              className="inline-flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-2xl px-4 text-xs font-bold text-muted-foreground-1 active:bg-surface cursor-pointer"
+            >
+              <Pause className="size-5" />
+              <span>Pause</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={finishing}
+              onClick={triggerFinish}
+              aria-label="Finish workout"
+              className="-mt-7 flex size-16 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xl ring-4 ring-card transition-transform active:scale-95 disabled:opacity-50 cursor-pointer"
+            >
+              <Square className="size-6 fill-current" />
+            </button>
+
+            <button
+              type="button"
+              disabled={finishing}
+              onClick={triggerFinish}
+              className="inline-flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-2xl px-4 text-xs font-bold text-primary active:bg-surface cursor-pointer"
+            >
+              <CheckCircle2 className="size-5" />
+              <span>{finishing ? 'Saving' : 'Finish'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Confirm Incomplete Sets Bottom Sheet */}
+        <Dialog open={finishModalOpen} onOpenChange={setFinishModalOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Finish with incomplete sets?</DialogTitle>
+              <DialogDescription>
+                You still have <strong>{incompleteWorkingSets}</strong> incomplete working set
+                {incompleteWorkingSets === 1 ? '' : 's'}. You can finish now and save only your
+                completed sets, or go back and finish them.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setFinishModalOpen(false)}>
+                Keep logging
+              </Button>
+              <Button onClick={handleCompleteWorkout} disabled={finishing}>
+                {finishing ? 'Completing...' : 'Finish Workout Anyway'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 pb-16">
       {/* Sticky Active Workout Header */}
-      <div className="sticky top-15 z-20 -mx-4 border-b border-navbar-line bg-navbar/95 px-4 py-3 backdrop-blur-md sm:mx-0 sm:rounded-xl sm:border sm:shadow-2xs">
+      <div className="sticky top-15 z-20 -mx-4 border-b border-navbar-line bg-navbar/95 px-4 py-3 backdrop-blur-md sm:mx-0 sm:rounded-xl sm:border sm:shadow-2xs mobile:top-14 mobile:-mx-4 mobile:rounded-none mobile:border-x-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <Button
@@ -451,14 +1089,14 @@ export function WorkoutLoggerPage() {
               <button
                 type="button"
                 onClick={() => setRestRemainingSec((s) => s + 15)}
-                className="rounded-lg bg-white/20 px-2 py-1 text-xs font-bold hover:bg-white/30 cursor-pointer"
+                className="rounded-lg bg-white/20 px-2 py-1 text-xs font-bold hover:bg-white/30 cursor-pointer mobile:min-h-11 mobile:rounded-xl mobile:px-3.5 mobile:text-sm"
               >
                 +15s
               </button>
               <button
                 type="button"
                 onClick={() => setRestRemainingSec(0)}
-                className="rounded-lg bg-white/20 px-2 py-1 text-xs font-bold hover:bg-white/30 cursor-pointer"
+                className="rounded-lg bg-white/20 px-2 py-1 text-xs font-bold hover:bg-white/30 cursor-pointer mobile:min-h-11 mobile:rounded-xl mobile:px-3.5 mobile:text-sm"
               >
                 Skip
               </button>

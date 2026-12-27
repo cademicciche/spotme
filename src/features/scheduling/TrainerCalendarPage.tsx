@@ -468,7 +468,7 @@ export function TrainerCalendarPage() {
                   e.preventDefault();
                   handleAddAvailability();
                 }}
-                className="grid grid-cols-2 gap-2 border-t border-border pt-4 sm:grid-cols-4"
+                className="grid grid-cols-2 gap-2 border-t border-border pt-4 sm:grid-cols-4 mobile:grid-cols-1 mobile:gap-2.5"
               >
                 <NativeSelect
                   value={newDow}
@@ -739,7 +739,7 @@ export function TrainerCalendarPage() {
                 onChange={(e) => setBookTitle(e.target.value)}
               />
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2 mobile:grid-cols-1 mobile:gap-3">
               <div className="space-y-1.5">
                 <Label>Date</Label>
                 <Input

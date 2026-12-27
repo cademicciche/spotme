@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -27,6 +27,7 @@ import { EmptyState, ErrorState, Skeleton, UserAvatar } from '@/components/ui/fe
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs-switch';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { formatDateTimeInTz } from '@/lib/timezone';
 import { formatDistance, formatDuration, formatVolume, formatWeight } from '@/lib/units';
 import {
@@ -55,6 +56,8 @@ export function TrainerClientDetailPage() {
       ? rawTab
       : 'workouts';
   const { profile } = useAuth();
+  const { isMobile } = useDeviceMode();
+  const detailCardRef = useRef<HTMLDivElement | null>(null);
   const trainerId = profile?.id ?? null;
 
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(initialSessionId);
@@ -400,7 +403,17 @@ export function TrainerClientDetailPage() {
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => setSelectedSessionId(s.id)}
+                  onClick={() => {
+                    setSelectedSessionId(s.id);
+                    if (isMobile) {
+                      window.setTimeout(() => {
+                        detailCardRef.current?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'start',
+                        });
+                      }, 50);
+                    }
+                  }}
                   className={`w-full rounded-xl border p-4 text-left transition-all cursor-pointer ${
                     activeSession?.id === s.id
                       ? 'border-primary bg-primary/10 shadow-2xs'
@@ -455,7 +468,7 @@ export function TrainerClientDetailPage() {
             )}
           </div>
 
-          <div className="lg:col-span-7">
+          <div ref={detailCardRef} className="scroll-mt-24 lg:col-span-7">
             {activeSession ? (
               <Card>
                 <CardHeader>
@@ -516,62 +529,123 @@ export function TrainerClientDetailPage() {
                           {ex.is_skipped && <Badge variant="warning">Skipped</Badge>}
                         </div>
 
-                        <div className="overflow-x-auto rounded-lg border border-table-line">
-                          <table className="min-w-full divide-y divide-table-line text-left text-xs">
-                            <thead className="bg-surface/60">
-                              <tr className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground-1">
-                                <th className="px-3 py-2">Set</th>
-                                <th className="px-3 py-2">Target</th>
-                                <th className="px-3 py-2">Actual</th>
-                                <th className="px-3 py-2">RPE / RIR</th>
-                                <th className="px-3 py-2 text-end">Status</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-table-line">
-                              {[...(ex.workout_sets ?? [])]
-                                .sort((a, b) => a.set_number - b.set_number)
-                                .map((s) => (
-                                  <tr key={s.id} className="hover:bg-muted-hover">
-                                    <td className="px-3 py-2 font-semibold">
-                                      #{s.set_number}{' '}
+                        {isMobile ? (
+                          <div className="space-y-2">
+                            {[...(ex.workout_sets ?? [])]
+                              .sort((a, b) => a.set_number - b.set_number)
+                              .map((s) => (
+                                <div
+                                  key={s.id}
+                                  className="rounded-xl border border-line-2 bg-background-1/60 p-3 text-xs"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-bold text-foreground">
+                                      Set #{s.set_number}{' '}
                                       {s.set_type === 'warmup' && (
-                                        <span className="text-[10px] font-normal text-muted-foreground-1">
-                                          (W)
+                                        <span className="font-normal text-muted-foreground-1">
+                                          (Warmup)
                                         </span>
                                       )}
-                                    </td>
-                                    <td className="px-3 py-2 text-muted-foreground-1">
-                                      {ex.measurement_type === 'duration'
-                                        ? formatDuration(s.prescribed_duration_sec)
-                                        : ex.measurement_type === 'distance_duration'
-                                          ? `${formatDistance(s.prescribed_distance_m, unit)} / ${formatDuration(s.prescribed_duration_sec)}`
-                                          : `${s.prescribed_weight_kg ? formatWeight(s.prescribed_weight_kg, unit) : 'BW'} × ${s.prescribed_reps ?? '—'}`}
-                                    </td>
-                                    <td className="px-3 py-2 font-semibold text-foreground">
-                                      {ex.measurement_type === 'duration'
-                                        ? formatDuration(s.actual_duration_sec)
-                                        : ex.measurement_type === 'distance_duration'
-                                          ? `${formatDistance(s.actual_distance_m, unit)} / ${formatDuration(s.actual_duration_sec)}`
-                                          : `${s.actual_weight_kg != null ? formatWeight(s.actual_weight_kg, unit) : 'BW'} × ${s.actual_reps ?? '—'}`}
-                                      {s.is_pr && (
-                                        <Badge className="ml-1.5" variant="solid">
-                                          PR
-                                        </Badge>
-                                      )}
-                                    </td>
-                                    <td className="px-3 py-2 text-muted-foreground-1">
-                                      {s.rpe ? `RPE ${s.rpe}` : s.rir != null ? `RIR ${s.rir}` : '—'}
-                                    </td>
-                                    <td className="px-3 py-2 text-end">
+                                    </span>
+                                    <div className="flex items-center gap-1.5">
+                                      {s.is_pr && <Badge variant="solid">PR</Badge>}
                                       <Badge variant={s.is_completed ? 'success' : 'outline'}>
                                         {s.is_completed ? 'Done' : 'Incomplete'}
                                       </Badge>
-                                    </td>
-                                  </tr>
-                                ))}
-                            </tbody>
-                          </table>
-                        </div>
+                                    </div>
+                                  </div>
+                                  <div className="mt-2 grid grid-cols-2 gap-2">
+                                    <div>
+                                      <p className="text-[10px] font-semibold uppercase text-muted-foreground-1">
+                                        Target
+                                      </p>
+                                      <p className="font-medium text-muted-foreground-1">
+                                        {ex.measurement_type === 'duration'
+                                          ? formatDuration(s.prescribed_duration_sec)
+                                          : ex.measurement_type === 'distance_duration'
+                                            ? `${formatDistance(s.prescribed_distance_m, unit)} / ${formatDuration(s.prescribed_duration_sec)}`
+                                            : `${s.prescribed_weight_kg ? formatWeight(s.prescribed_weight_kg, unit) : 'BW'} × ${s.prescribed_reps ?? '—'}`}
+                                      </p>
+                                    </div>
+                                    <div>
+                                      <p className="text-[10px] font-semibold uppercase text-muted-foreground-1">
+                                        Actual
+                                      </p>
+                                      <p className="font-bold text-foreground">
+                                        {ex.measurement_type === 'duration'
+                                          ? formatDuration(s.actual_duration_sec)
+                                          : ex.measurement_type === 'distance_duration'
+                                            ? `${formatDistance(s.actual_distance_m, unit)} / ${formatDuration(s.actual_duration_sec)}`
+                                            : `${s.actual_weight_kg != null ? formatWeight(s.actual_weight_kg, unit) : 'BW'} × ${s.actual_reps ?? '—'}`}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  {(s.rpe || s.rir != null) && (
+                                    <p className="mt-1.5 text-[11px] text-muted-foreground-1">
+                                      {s.rpe ? `RPE ${s.rpe}` : `RIR ${s.rir}`}
+                                    </p>
+                                  )}
+                                </div>
+                              ))}
+                          </div>
+                        ) : (
+                          <div className="overflow-x-auto rounded-lg border border-table-line">
+                            <table className="min-w-full divide-y divide-table-line text-left text-xs">
+                              <thead className="bg-surface/60">
+                                <tr className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground-1">
+                                  <th className="px-3 py-2">Set</th>
+                                  <th className="px-3 py-2">Target</th>
+                                  <th className="px-3 py-2">Actual</th>
+                                  <th className="px-3 py-2">RPE / RIR</th>
+                                  <th className="px-3 py-2 text-end">Status</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-table-line">
+                                {[...(ex.workout_sets ?? [])]
+                                  .sort((a, b) => a.set_number - b.set_number)
+                                  .map((s) => (
+                                    <tr key={s.id} className="hover:bg-muted-hover">
+                                      <td className="px-3 py-2 font-semibold">
+                                        #{s.set_number}{' '}
+                                        {s.set_type === 'warmup' && (
+                                          <span className="text-[10px] font-normal text-muted-foreground-1">
+                                            (W)
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="px-3 py-2 text-muted-foreground-1">
+                                        {ex.measurement_type === 'duration'
+                                          ? formatDuration(s.prescribed_duration_sec)
+                                          : ex.measurement_type === 'distance_duration'
+                                            ? `${formatDistance(s.prescribed_distance_m, unit)} / ${formatDuration(s.prescribed_duration_sec)}`
+                                            : `${s.prescribed_weight_kg ? formatWeight(s.prescribed_weight_kg, unit) : 'BW'} × ${s.prescribed_reps ?? '—'}`}
+                                      </td>
+                                      <td className="px-3 py-2 font-semibold text-foreground">
+                                        {ex.measurement_type === 'duration'
+                                          ? formatDuration(s.actual_duration_sec)
+                                          : ex.measurement_type === 'distance_duration'
+                                            ? `${formatDistance(s.actual_distance_m, unit)} / ${formatDuration(s.actual_duration_sec)}`
+                                            : `${s.actual_weight_kg != null ? formatWeight(s.actual_weight_kg, unit) : 'BW'} × ${s.actual_reps ?? '—'}`}
+                                        {s.is_pr && (
+                                          <Badge className="ml-1.5" variant="solid">
+                                            PR
+                                          </Badge>
+                                        )}
+                                      </td>
+                                      <td className="px-3 py-2 text-muted-foreground-1">
+                                        {s.rpe ? `RPE ${s.rpe}` : s.rir != null ? `RIR ${s.rir}` : '—'}
+                                      </td>
+                                      <td className="px-3 py-2 text-end">
+                                        <Badge variant={s.is_completed ? 'success' : 'outline'}>
+                                          {s.is_completed ? 'Done' : 'Incomplete'}
+                                        </Badge>
+                                      </td>
+                                    </tr>
+                                  ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
                       </div>
                     ))}
 

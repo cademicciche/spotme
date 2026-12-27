@@ -22,9 +22,11 @@ import {
   type MiniCalendarEvent,
 } from '@/components/dashboard/DashboardRightPanel';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { EmptyState, Skeleton, UserAvatar } from '@/components/ui/feedback';
 import { useAuth } from '@/features/auth/AuthContext';
 import { InviteClientDialog } from '@/features/invitations/InviteClientDialog';
+import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { formatDateKeyInTz, formatTimeInTz } from '@/lib/timezone';
 import { formatVolume } from '@/lib/units';
 import {
@@ -40,11 +42,13 @@ const EMPTY_IDS: string[] = [];
 
 export function TrainerDashboardPage() {
   const { profile } = useAuth();
+  const { isMobile } = useDeviceMode();
   const [searchParams, setSearchParams] = useSearchParams();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [chartRangeDays, setChartRangeDays] = useState<10 | 14 | 30>(10);
+  const [mobileTab, setMobileTab] = useState<'overview' | 'activity' | 'schedule'>('overview');
 
   const selectedClientId = searchParams.get('clientId');
   const unit = profile?.preferred_unit ?? 'lb';
@@ -507,6 +511,357 @@ export function TrainerDashboardPage() {
     activeClientsCount === 0 &&
     pendingInvites === 0;
 
+  // Dedicated oversized athletic mobile Trainer Home screen (desktop & tablet unchanged below)
+  if (isMobile) {
+    return (
+      <div className="flex flex-col bg-card">
+        {/* Top Full-Width Segmented Tab Switcher */}
+        <div className="space-y-3 border-b border-line-2 bg-background-1/60 px-4 py-3">
+          <div
+            role="tablist"
+            aria-label="Trainer dashboard views"
+            className="grid grid-cols-3 rounded-2xl bg-surface p-1"
+          >
+            {(
+              [
+                { id: 'overview', label: 'Overview' },
+                { id: 'activity', label: 'Activity' },
+                { id: 'schedule', label: 'Schedule' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={mobileTab === tab.id}
+                onClick={() => setMobileTab(tab.id)}
+                className={`min-h-12 rounded-xl text-[15px] font-bold transition-all cursor-pointer ${
+                  mobileTab === tab.id
+                    ? 'bg-layer text-foreground shadow-xs'
+                    : 'text-muted-foreground-1'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Swipeable Client Scope Chips */}
+          {activeClientRels.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+              <button
+                type="button"
+                onClick={() => setSearchParams({})}
+                className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-bold transition-colors cursor-pointer ${
+                  !selectedClient
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-line-2 bg-card text-foreground'
+                }`}
+              >
+                All Clients
+              </button>
+              {activeClientRels.slice(0, 8).map((rel) => {
+                const isSelected = selectedClient?.id === rel.client_id;
+                return (
+                  <button
+                    key={rel.id}
+                    type="button"
+                    onClick={() => setSearchParams({ clientId: rel.client_id })}
+                    className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-line-2 bg-card text-foreground'
+                    }`}
+                  >
+                    <UserAvatar
+                      name={rel.client?.full_name ?? 'Client'}
+                      avatarUrl={rel.client?.avatar_url}
+                      size="sm"
+                      className="size-6 text-[10px]"
+                    />
+                    <span className="max-w-[130px] truncate">{rel.client?.full_name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {isLoading ? (
+          <div className="space-y-4 p-4">
+            <Skeleton className="h-24 w-full" />
+            <Skeleton className="h-36 w-full" />
+            <Skeleton className="h-24 w-full" />
+          </div>
+        ) : mobileTab === 'overview' ? (
+          <div className="space-y-6 px-4 py-5">
+            {/* Oversized Athletic Hero Stat Pair */}
+            <div className="grid grid-cols-2 gap-4 px-1">
+              <div className="text-center">
+                <p className="font-display text-4xl font-black italic tracking-tight tabular-nums text-foreground">
+                  {selectedClient ? `${adherenceRate}%` : activeClientsCount}
+                </p>
+                <p className="mt-1.5 text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                  {selectedClient ? 'Workout Adherence' : 'Active Clients'}
+                </p>
+              </div>
+              <div className="text-center">
+                <p className="font-display text-4xl font-black italic tracking-tight tabular-nums text-primary">
+                  {scopedRecentCompleted.length}
+                </p>
+                <p className="mt-1.5 text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                  Workouts (7 Days)
+                </p>
+              </div>
+            </div>
+
+            {/* Oversized Primary Actions */}
+            <div className="grid grid-cols-2 gap-3">
+              {selectedClient ? (
+                <>
+                  <Button size="lg" asChild className="w-full">
+                    <Link to={`/trainer/calendar?clientId=${selectedClient.id}`}>
+                      <CalendarIcon className="size-5" /> Book Session
+                    </Link>
+                  </Button>
+                  <Button size="lg" variant="outline" asChild className="w-full">
+                    <Link to={`/trainer/clients/${selectedClient.id}`}>
+                      <User className="size-5" /> Profile
+                    </Link>
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button size="lg" className="w-full" onClick={() => setInviteOpen(true)}>
+                    <Users className="size-5" /> Invite Client
+                  </Button>
+                  <Button size="lg" variant="outline" asChild className="w-full">
+                    <Link to="/trainer/plans/new">
+                      <ClipboardList className="size-5" /> New Plan
+                    </Link>
+                  </Button>
+                </>
+              )}
+            </div>
+
+            {/* Upcoming Sessions Quick List */}
+            {upcomingAppointments.length > 0 && (
+              <section className="space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground-1">
+                    Upcoming Sessions
+                  </h2>
+                  <Link
+                    to="/trainer/calendar"
+                    className="inline-flex min-h-10 items-center text-sm font-bold text-primary"
+                  >
+                    Calendar ›
+                  </Link>
+                </div>
+                <div className="divide-y divide-line-2 overflow-hidden rounded-2xl border border-card-line bg-card">
+                  {upcomingAppointments.slice(0, 3).map((appt) => (
+                    <Link
+                      key={appt.id}
+                      to={`/trainer/calendar?clientId=${appt.client_id}`}
+                      className="flex min-h-[80px] items-center justify-between gap-3.5 px-4 py-3 active:bg-layer-hover"
+                    >
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        <UserAvatar
+                          name={appt.client?.full_name ?? 'Client'}
+                          avatarUrl={appt.client?.avatar_url}
+                          size="lg"
+                          className="size-13 rounded-2xl"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-[17px] font-bold text-foreground">
+                            {appt.title}
+                          </p>
+                          <p className="mt-0.5 truncate text-sm text-muted-foreground-1">
+                            {appt.client?.full_name} ·{' '}
+                            {format(new Date(appt.starts_at), 'EEE, MMM d')} ›
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-display text-sm font-extrabold tabular-nums text-primary">
+                        {formatTimeInTz(appt.starts_at, tz)}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Oversized Recent Client Workouts List (Screenshot 2 right-panel style) */}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between px-1">
+                <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground-1">
+                  Recent Client Workouts
+                </h2>
+                <button
+                  type="button"
+                  onClick={handleRefresh}
+                  disabled={refreshing}
+                  className="inline-flex min-h-10 items-center gap-1.5 text-sm font-bold text-primary cursor-pointer"
+                >
+                  <RefreshCw className={`size-4 ${refreshing ? 'animate-spin' : ''}`} />
+                  Refresh
+                </button>
+              </div>
+
+              {scopedRecentCompleted.length === 0 ? (
+                <EmptyState
+                  icon={<CheckCircle2 className="size-6" />}
+                  title="No completed workouts this week"
+                  description="Assigned client workouts completed in the past 7 days will appear here."
+                  className="py-8"
+                />
+              ) : (
+                <div className="divide-y divide-line-2 overflow-hidden rounded-2xl border border-card-line bg-card">
+                  {scopedRecentCompleted.slice(0, 8).map((session) => (
+                    <Link
+                      key={session.id}
+                      to={`/trainer/clients/${session.client_id}?session=${session.id}`}
+                      className="flex min-h-[84px] items-center justify-between gap-3.5 px-4 py-3.5 active:bg-layer-hover"
+                    >
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        <UserAvatar
+                          name={session.client?.full_name ?? 'Client'}
+                          avatarUrl={session.client?.avatar_url}
+                          size="lg"
+                          className="size-14 rounded-2xl"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-[17px] font-bold text-foreground">
+                            {session.title}
+                          </p>
+                          <p className="mt-0.5 truncate text-sm text-muted-foreground-1">
+                            {session.client?.full_name ?? selectedClient?.full_name ?? 'Client'} ·{' '}
+                            {session.total_working_sets} sets ›
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-display text-base font-extrabold tabular-nums text-primary">
+                        {formatVolume(session.total_volume_kg, unit)}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        ) : mobileTab === 'activity' ? (
+          <div className="space-y-5 py-4">
+            <div className="grid grid-cols-2 gap-3 px-4">
+              <Link
+                to="/trainer/clients"
+                className="rounded-2xl border border-card-line bg-background-1/60 p-4 text-center"
+              >
+                <p className="font-display text-3xl font-black italic tabular-nums text-foreground">
+                  {activeClientsCount}
+                </p>
+                <p className="mt-1 text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                  Active Clients
+                </p>
+              </Link>
+              <Link
+                to="/trainer/calendar"
+                className="rounded-2xl border border-card-line bg-background-1/60 p-4 text-center"
+              >
+                <p className="font-display text-3xl font-black italic tabular-nums text-primary">
+                  {upcomingAppointments.length}
+                </p>
+                <p className="mt-1 text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                  Upcoming Sessions
+                </p>
+              </Link>
+              <Link
+                to="/trainer/analytics"
+                className="rounded-2xl border border-card-line bg-background-1/60 p-4 text-center"
+              >
+                <p className="font-display text-3xl font-black italic tabular-nums text-foreground">
+                  {totalRangeSets.toLocaleString()}
+                </p>
+                <p className="mt-1 text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                  Working Sets ({chartRangeDays}d)
+                </p>
+              </Link>
+              <Link
+                to="/trainer/clients"
+                className="rounded-2xl border border-card-line bg-background-1/60 p-4 text-center"
+              >
+                <p className="font-display text-3xl font-black italic tabular-nums text-foreground">
+                  {pendingInvites}
+                </p>
+                <p className="mt-1 text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                  Pending Invites
+                </p>
+              </Link>
+            </div>
+
+            <div className="border-y border-line-2">
+              <ActivityChartCard
+                selectorSlot={
+                  <div className="flex items-center justify-between gap-2">
+                    <select
+                      aria-label="Chart range"
+                      value={chartRangeDays}
+                      onChange={(e) =>
+                        setChartRangeDays(Number(e.target.value) as 10 | 14 | 30)
+                      }
+                      className="min-h-11 rounded-xl border border-line-2 bg-layer px-3 text-sm font-bold text-foreground cursor-pointer"
+                    >
+                      <option value={10}>Last 10 days</option>
+                      <option value={14}>Last 14 days</option>
+                      <option value={30}>Last 30 days</option>
+                    </select>
+                    <Link
+                      to="/trainer/analytics"
+                      className="inline-flex min-h-10 items-center text-sm font-bold text-primary"
+                    >
+                      Analytics ›
+                    </Link>
+                  </div>
+                }
+                leftMetric={{
+                  value: String(completedInRange + upcomingAppointments.length),
+                  trend: adherenceRate > 0 ? `${adherenceRate}%` : undefined,
+                  label: 'Sessions & workouts',
+                }}
+                rightMetric={{
+                  value: totalRangeSets.toLocaleString(),
+                  label: 'Working sets logged',
+                }}
+                data={chartData}
+                diverging
+              />
+            </div>
+          </div>
+        ) : (
+          <DashboardRightPanel
+            calendarTitle="Calendar"
+            timezone={tz}
+            events={calendarEvents}
+            calendarLinkTo={
+              selectedClient ? `/trainer/calendar?clientId=${selectedClient.id}` : '/trainer/calendar'
+            }
+            goalsTitle={goalsTitle}
+            goalScore={goalScore}
+            goalTrendLabel={goalTrendLabel}
+            statedGoalText={statedGoalText}
+            goalsLinkTo={goalsLinkTo}
+            goalsLinkLabel={
+              selectedClient ? `Open ${selectedClient.full_name} profile` : 'Open coaching analytics'
+            }
+            goalItems={goalItems}
+            loading={isLoading}
+          />
+        )}
+
+        <InviteClientDialog open={inviteOpen} onOpenChange={setInviteOpen} />
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full flex-col">
       {/* Top White Canvas Title Bar (matching Image 1) */}
@@ -531,10 +886,10 @@ export function TrainerDashboardPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 mobile:w-full mobile:justify-between">
           <Link
             to={selectedClient ? `/trainer/clients/${selectedClient.id}` : '/trainer/plans/new'}
-            className="text-xs font-medium text-muted-foreground-2 transition-colors hover:text-foreground"
+            className="text-xs font-medium text-muted-foreground-2 transition-colors hover:text-foreground mobile:inline-flex mobile:min-h-11 mobile:items-center mobile:text-sm"
           >
             {selectedClient ? 'Full client profile' : 'New workout plan'}
           </Link>
@@ -542,7 +897,7 @@ export function TrainerDashboardPage() {
           {selectedClient ? (
             <Link
               to={`/trainer/calendar?clientId=${selectedClient.id}`}
-              className="inline-flex items-center gap-1 rounded-full border border-[#EDD89A] bg-[#FDF8E6] px-3.5 py-1.5 text-xs font-medium text-[#9A6818] transition-colors hover:bg-[#FAF0D1] dark:border-[#DFB548]/35 dark:bg-[#DFB548]/12 dark:text-[#EBC86A]"
+              className="inline-flex items-center gap-1 rounded-full border border-[#EDD89A] bg-[#FDF8E6] px-3.5 py-1.5 text-xs font-medium text-[#9A6818] transition-colors hover:bg-[#FAF0D1] dark:border-[#DFB548]/35 dark:bg-[#DFB548]/12 dark:text-[#EBC86A] mobile:min-h-11 mobile:px-4 mobile:text-sm"
             >
               Book session <ChevronRight className="size-3.5" />
             </Link>
@@ -550,7 +905,7 @@ export function TrainerDashboardPage() {
             <button
               type="button"
               onClick={() => setInviteOpen(true)}
-              className="inline-flex items-center gap-1 rounded-full border border-[#EDD89A] bg-[#FDF8E6] px-3.5 py-1.5 text-xs font-medium text-[#9A6818] transition-colors hover:bg-[#FAF0D1] dark:border-[#DFB548]/35 dark:bg-[#DFB548]/12 dark:text-[#EBC86A] cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-full border border-[#EDD89A] bg-[#FDF8E6] px-3.5 py-1.5 text-xs font-medium text-[#9A6818] transition-colors hover:bg-[#FAF0D1] dark:border-[#DFB548]/35 dark:bg-[#DFB548]/12 dark:text-[#EBC86A] cursor-pointer mobile:min-h-11 mobile:px-4 mobile:text-sm"
             >
               Invite client <ChevronRight className="size-3.5" />
             </button>
@@ -582,7 +937,7 @@ export function TrainerDashboardPage() {
                           onChange={(e) =>
                             setChartRangeDays(Number(e.target.value) as 10 | 14 | 30)
                           }
-                          className="rounded-md border-0 bg-transparent py-0.5 ps-0 pe-6 text-xs font-medium text-foreground focus:ring-0 cursor-pointer"
+                          className="rounded-md border-0 bg-transparent py-0.5 ps-0 pe-6 text-xs font-medium text-foreground focus:ring-0 cursor-pointer mobile:min-h-10 mobile:text-sm"
                         >
                           <option value={10}>Activity · Last 10 days</option>
                           <option value={14}>Activity · Last 14 days</option>
@@ -668,8 +1023,8 @@ export function TrainerDashboardPage() {
           <div className="flex-1 p-5 sm:p-6">
             {/* Quick client-dashboard focus chips when viewing Studio Overview */}
             {!selectedClient && activeClientRels.length > 0 && (
-              <div className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-line-2 bg-background-1/50 px-3.5 py-2.5">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground-1">
+              <div className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-line-2 bg-background-1/50 px-3.5 py-2.5 mobile:flex-nowrap mobile:overflow-x-auto mobile:py-2 no-scrollbar">
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground-1">
                   <Users className="size-3.5" /> Client view:
                 </span>
                 {activeClientRels.slice(0, 6).map((rel) => (
@@ -677,7 +1032,7 @@ export function TrainerDashboardPage() {
                     key={rel.id}
                     type="button"
                     onClick={() => setSearchParams({ clientId: rel.client_id })}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-line-2 bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary cursor-pointer"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line-2 bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary cursor-pointer mobile:min-h-10 mobile:px-3"
                   >
                     <UserAvatar
                       name={rel.client?.full_name ?? 'Client'}
@@ -712,7 +1067,7 @@ export function TrainerDashboardPage() {
                 type="button"
                 onClick={handleRefresh}
                 disabled={refreshing}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-line-2 bg-layer px-3 py-1.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-layer-hover disabled:opacity-50 cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line-2 bg-layer px-3 py-1.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-layer-hover disabled:opacity-50 cursor-pointer mobile:min-h-11 mobile:rounded-xl mobile:px-3.5 mobile:text-sm"
               >
                 <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                 Refresh

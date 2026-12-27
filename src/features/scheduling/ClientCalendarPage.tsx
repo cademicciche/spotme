@@ -366,7 +366,7 @@ export function ClientCalendarPage() {
                   className="py-6"
                 />
               ) : (
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-2 mobile:grid-cols-2 mobile:gap-2.5">
                   {availableSlots.map((slot) => {
                     const active = selectedSlot?.startsAtUtc === slot.startsAtUtc;
                     return (
@@ -374,7 +374,7 @@ export function ClientCalendarPage() {
                         key={slot.startsAtUtc}
                         type="button"
                         onClick={() => setSelectedSlot(slot)}
-                        className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                        className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-all cursor-pointer mobile:min-h-12 mobile:rounded-xl mobile:text-sm mobile:active:scale-[0.98] ${
                           active
                             ? 'border-primary bg-primary text-primary-foreground shadow-2xs'
                             : 'border-layer-line bg-layer text-foreground hover:border-primary hover:bg-layer-hover'
@@ -506,13 +506,13 @@ export function ClientCalendarPage() {
                         }}
                       />
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-3 gap-2 mobile:grid-cols-2 mobile:gap-2.5">
                       {availableSlots.map((slot) => (
                         <button
                           key={slot.startsAtUtc}
                           type="button"
                           onClick={() => setReschedSlot(slot)}
-                          className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                          className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-all cursor-pointer mobile:min-h-12 mobile:rounded-xl mobile:text-sm mobile:active:scale-[0.98] ${
                             reschedSlot?.startsAtUtc === slot.startsAtUtc
                               ? 'border-primary bg-primary text-primary-foreground shadow-2xs'
                               : 'border-layer-line bg-layer text-foreground hover:border-primary hover:bg-layer-hover'

@@ -15,6 +15,7 @@ import {
 } from 'date-fns';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Dumbbell } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { formatDateKeyInTz, formatTimeInTz } from '@/lib/timezone';
 import { cn, WEEKDAY_SHORT } from '@/lib/utils';
 
@@ -52,6 +53,7 @@ export function CalendarGrid({
   onSelectEvent,
   onSelectDate,
 }: CalendarGridProps) {
+  const { isMobile } = useDeviceMode();
   const todayKey = formatDateKeyInTz(new Date(), timezone);
 
   const eventsByDate = useMemo(() => {
@@ -98,6 +100,295 @@ export function CalendarGrid({
         ? `${format(visibleDays[0], 'MMM d')} – ${format(visibleDays[visibleDays.length - 1], 'MMM d, yyyy')}`
         : format(anchorDate, 'MMMM yyyy');
 
+  // Mobile-optimized touchscreen calendar matching the SpotMe Preline editorial theme
+  if (isMobile) {
+    const selectedDateKey = format(anchorDate, 'yyyy-MM-dd');
+    const selectedDayEvents = eventsByDate.get(selectedDateKey) ?? [];
+
+    const handleSelectMobileDay = (day: Date) => {
+      onAnchorChange(day);
+      onSelectDate?.(format(day, 'yyyy-MM-dd'));
+    };
+
+    const renderAgendaList = () => (
+      <div className="rounded-xl border border-card-line bg-card p-4 shadow-2xs">
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-foreground">
+              {format(anchorDate, 'EEEE, MMM d')}
+            </h3>
+            <p className="text-xs text-muted-foreground-1">
+              {selectedDayEvents.length === 0
+                ? 'No events scheduled'
+                : `${selectedDayEvents.length} item${selectedDayEvents.length === 1 ? '' : 's'}`}
+            </p>
+          </div>
+          {selectedDateKey === todayKey && (
+            <span className="rounded-full bg-primary/12 px-2.5 py-0.5 text-xs font-semibold text-primary">
+              Today
+            </span>
+          )}
+        </div>
+
+        {selectedDayEvents.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground-1">
+            No appointments or assigned workouts on {format(anchorDate, 'MMMM d')}.
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {selectedDayEvents.map((ev) => (
+              <button
+                key={ev.id}
+                type="button"
+                onClick={() => onSelectEvent?.(ev)}
+                className={cn(
+                  'flex min-h-[60px] w-full items-center justify-between gap-3 rounded-xl border p-3.5 text-left transition-all active:scale-[0.99] cursor-pointer',
+                  ev.kind === 'appointment'
+                    ? ev.status === 'cancelled'
+                      ? 'border-line-2 bg-surface/50 opacity-70'
+                      : 'border-primary/30 bg-primary/8 active:bg-primary/14'
+                    : 'border-line-2 bg-background-1/60 active:bg-surface'
+                )}
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div
+                    className={cn(
+                      'flex size-10 shrink-0 items-center justify-center rounded-xl',
+                      ev.kind === 'appointment'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-[#FAF0D1] text-[#A5741E] dark:bg-[#DFB548]/15 dark:text-[#EBC86A]'
+                    )}
+                  >
+                    {ev.kind === 'appointment' ? (
+                      <CalendarIcon className="size-4.5" />
+                    ) : (
+                      <Dumbbell className="size-4.5" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p
+                      className={cn(
+                        'truncate text-sm font-semibold text-foreground',
+                        ev.status === 'cancelled' && 'line-through'
+                      )}
+                    >
+                      {ev.title}
+                    </p>
+                    {ev.subtitle && (
+                      <p className="truncate text-xs text-muted-foreground-1">{ev.subtitle}</p>
+                    )}
+                  </div>
+                </div>
+                {ev.timeLabel && (
+                  <span className="shrink-0 text-xs font-bold text-foreground">
+                    {ev.timeLabel}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+
+    return (
+      <div className="space-y-3.5">
+        {/* Mobile Navigation Header */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={() => navigate(-1)}
+              aria-label="Previous"
+            >
+              <ChevronLeft className="size-5" />
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onAnchorChange(new Date())}
+            >
+              Today
+            </Button>
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={() => navigate(1)}
+              aria-label="Next"
+            >
+              <ChevronRight className="size-5" />
+            </Button>
+          </div>
+          <h2 className="truncate text-right text-sm font-bold text-foreground">
+            {view === 'day'
+              ? format(anchorDate, 'MMM d, yyyy')
+              : view === 'week'
+                ? `${format(visibleDays[0], 'MMM d')} – ${format(visibleDays[6], 'MMM d')}`
+                : format(anchorDate, 'MMMM yyyy')}
+          </h2>
+        </div>
+
+        {/* Full-width Touch Segmented View Switcher */}
+        <div className="grid grid-cols-3 rounded-xl bg-surface p-1">
+          {(['day', 'week', 'month'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => onViewChange(m)}
+              className={cn(
+                'min-h-11 rounded-lg text-sm font-medium capitalize transition-all cursor-pointer',
+                view === m
+                  ? 'bg-layer font-semibold text-primary shadow-2xs'
+                  : 'text-muted-foreground-1'
+              )}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
+
+        {/* Compact Legend */}
+        <div className="flex items-center justify-center gap-5 text-xs text-muted-foreground-1">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full bg-primary" /> Appointment
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full bg-[#DFB548]" /> Workout
+          </span>
+        </div>
+
+        {/* Mobile Week Strip */}
+        {view === 'week' && (
+          <div className="grid grid-cols-7 gap-1 rounded-xl border border-card-line bg-background-1/50 p-1.5">
+            {visibleDays.map((day) => {
+              const key = format(day, 'yyyy-MM-dd');
+              const dayEvents = eventsByDate.get(key) ?? [];
+              const isSelected = key === selectedDateKey;
+              const isToday = key === todayKey;
+              const hasAppt = dayEvents.some((e) => e.kind === 'appointment');
+              const hasWorkout = dayEvents.some((e) => e.kind === 'workout');
+
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => handleSelectMobileDay(day)}
+                  aria-pressed={isSelected}
+                  className={cn(
+                    'flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-xl py-1.5 transition-all active:scale-95 cursor-pointer',
+                    isSelected
+                      ? 'bg-primary text-primary-foreground shadow-2xs'
+                      : isToday
+                        ? 'bg-primary/12 text-primary'
+                        : 'text-foreground active:bg-surface'
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'text-[10px] font-semibold uppercase',
+                      isSelected ? 'text-primary-foreground/85' : 'text-muted-foreground-1'
+                    )}
+                  >
+                    {format(day, 'EEEEE')}
+                  </span>
+                  <span className="text-sm font-bold leading-none">{format(day, 'd')}</span>
+                  <span className="flex h-1.5 items-center gap-0.5">
+                    {hasAppt && (
+                      <span
+                        className={cn(
+                          'size-1.5 rounded-full',
+                          isSelected ? 'bg-primary-foreground' : 'bg-primary'
+                        )}
+                      />
+                    )}
+                    {hasWorkout && (
+                      <span
+                        className={cn(
+                          'size-1.5 rounded-full',
+                          isSelected ? 'bg-primary-foreground/75' : 'bg-[#DFB548]'
+                        )}
+                      />
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Mobile Compact Month Grid with Touch Targets & Dots */}
+        {view === 'month' && (
+          <div className="overflow-hidden rounded-xl border border-card-line bg-background-1/45 p-2">
+            <div className="mb-1 grid grid-cols-7">
+              {WEEKDAY_SHORT.map((d) => (
+                <div
+                  key={d}
+                  className="py-1 text-center text-[11px] font-semibold uppercase text-muted-foreground-1"
+                >
+                  {d.slice(0, 2)}
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              {visibleDays.map((day) => {
+                const key = format(day, 'yyyy-MM-dd');
+                const dayEvents = eventsByDate.get(key) ?? [];
+                const isSelected = key === selectedDateKey;
+                const isToday = key === todayKey;
+                const inMonth = isSameMonth(day, anchorDate);
+                const hasAppt = dayEvents.some((e) => e.kind === 'appointment');
+                const hasWorkout = dayEvents.some((e) => e.kind === 'workout');
+
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => handleSelectMobileDay(day)}
+                    aria-pressed={isSelected}
+                    className={cn(
+                      'flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-semibold transition-all active:scale-95 cursor-pointer',
+                      !inMonth && 'opacity-40',
+                      isSelected
+                        ? 'bg-primary text-primary-foreground shadow-2xs'
+                        : isToday
+                          ? 'bg-primary/12 text-primary'
+                          : 'text-foreground active:bg-surface'
+                    )}
+                  >
+                    <span>{format(day, 'd')}</span>
+                    <span className="flex h-1.5 items-center gap-0.5">
+                      {hasAppt && (
+                        <span
+                          className={cn(
+                            'size-1.5 rounded-full',
+                            isSelected ? 'bg-primary-foreground' : 'bg-primary'
+                          )}
+                        />
+                      )}
+                      {hasWorkout && (
+                        <span
+                          className={cn(
+                            'size-1.5 rounded-full',
+                            isSelected ? 'bg-primary-foreground/75' : 'bg-[#DFB548]'
+                          )}
+                        />
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Selected Day Agenda */}
+        {renderAgendaList()}
+      </div>
+    );
+  }
+
+  // Existing Desktop & Tablet Calendar Grid (unchanged)
   return (
     <div className="space-y-4">
       {/* Toolbar */}

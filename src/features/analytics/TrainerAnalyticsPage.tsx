@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { EmptyState, PageHeader, Skeleton } from '@/components/ui/feedback';
 import { NativeSelect } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { formatVolume } from '@/lib/units';
 import {
   useAppointmentsStore,
@@ -19,6 +20,7 @@ const EMPTY_IDS: string[] = [];
 
 export function TrainerAnalyticsPage() {
   const { profile } = useAuth();
+  const { isMobile } = useDeviceMode();
   const unit = profile?.preferred_unit ?? 'lb';
   const trainerId = profile?.id ?? null;
   const [rangeDays, setRangeDays] = useState(30);
@@ -171,7 +173,7 @@ export function TrainerAnalyticsPage() {
         </div>
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mobile:grid-cols-2 mobile:gap-3">
             <Card>
               <CardContent className="p-5">
                 <p className="text-xs font-semibold text-muted-foreground">Workout Adherence</p>
@@ -261,6 +263,51 @@ export function TrainerAnalyticsPage() {
                   description="Invite clients to track roster adherence and progression here."
                   className="py-8"
                 />
+              ) : isMobile ? (
+                <div className="space-y-2.5">
+                  {stats.perClient.map((row) => (
+                    <Link
+                      key={row.clientId}
+                      to={`/trainer/clients/${row.clientId}`}
+                      className="block rounded-xl border border-line-2 bg-background-1/60 p-3.5 transition-all active:scale-[0.99] active:border-primary/40"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-bold text-foreground">
+                          {row.name}
+                        </span>
+                        <Badge variant={row.prs > 0 ? 'solid' : 'outline'}>
+                          {row.prs} PR{row.prs === 1 ? '' : 's'}
+                        </Badge>
+                      </div>
+                      <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg bg-surface/70 p-2.5 text-center">
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase text-muted-foreground-1">
+                            Completed
+                          </p>
+                          <p className="text-sm font-bold text-foreground">
+                            {row.completed}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase text-muted-foreground-1">
+                            Open
+                          </p>
+                          <p className="text-sm font-bold text-muted-foreground-1">
+                            {row.missedOrOpen}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase text-muted-foreground-1">
+                            Volume
+                          </p>
+                          <p className="truncate text-sm font-bold text-primary">
+                            {formatVolume(row.volumeKg, unit)}
+                          </p>
+                        </div>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
               ) : (
                 <div className="overflow-x-auto rounded-lg border border-table-line">
                   <table className="min-w-full divide-y divide-table-line text-left text-sm">

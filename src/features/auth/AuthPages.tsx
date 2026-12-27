@@ -20,7 +20,7 @@ function AuthShell({ children }: { children: React.ReactNode }) {
   const { resolvedTheme, toggleTheme } = useTheme();
   return (
     <div className="flex min-h-dvh flex-col bg-background-1">
-      <header className="flex items-center justify-between border-b border-navbar-line bg-navbar px-4 py-3.5 sm:px-8">
+      <header className="flex items-center justify-between border-b border-navbar-line bg-navbar px-4 py-3.5 sm:px-8 mobile:safe-top">
         <Link to="/" className="focus:outline-hidden">
           <BrandLogo variant="lockup" size="md" />
         </Link>
@@ -116,7 +116,7 @@ export function LoginPage() {
                 <Label htmlFor="password">Password</Label>
                 <Link
                   to="/forgot-password"
-                  className="text-xs font-semibold text-primary hover:underline"
+                  className="text-xs font-semibold text-primary hover:underline mobile:inline-flex mobile:min-h-11 mobile:items-center mobile:text-sm"
                 >
                   Forgot password?
                 </Link>

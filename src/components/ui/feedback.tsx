@@ -160,12 +160,20 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 border-b border-line-2 pb-5 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mb-6 flex flex-col gap-3 border-b border-line-2 pb-5 sm:flex-row sm:items-center sm:justify-between mobile:mb-4 mobile:pb-4">
       <div>
-        <h1 className="text-2xl font-extrabold tracking-tight text-foreground">{title}</h1>
-        {description && <p className="mt-1 text-sm text-muted-foreground-1">{description}</p>}
+        <h1 className="text-2xl font-extrabold tracking-tight text-foreground mobile:text-[22px]">
+          {title}
+        </h1>
+        {description && (
+          <p className="mt-1 text-sm text-muted-foreground-1 mobile:text-[13px]">{description}</p>
+        )}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && (
+        <div className="flex flex-wrap items-center gap-2 mobile:grid mobile:grid-cols-2 mobile:gap-2 mobile:[&>*:only-child]:col-span-2 mobile:[&>*:first-child:nth-last-child(3)]:col-span-2 mobile:[&>a]:w-full mobile:[&>button]:w-full mobile:[&>select]:w-full">
+          {actions}
+        </div>
+      )}
     </div>
   );
 }

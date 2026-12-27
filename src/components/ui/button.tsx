@@ -3,7 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 export const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-x-2 whitespace-nowrap rounded-lg text-sm font-medium border transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 disabled:pointer-events-none disabled:opacity-50 cursor-pointer',
+  'inline-flex items-center justify-center gap-x-2 whitespace-nowrap rounded-lg text-sm font-medium border transition-all focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 disabled:pointer-events-none disabled:opacity-50 cursor-pointer mobile:active:scale-[0.98]',
   {
     variants: {
       variant: {
@@ -21,11 +21,11 @@ export const buttonVariants = cva(
           'bg-destructive border-transparent text-destructive-foreground shadow-2xs hover:bg-destructive-hover focus:bg-destructive-focus',
       },
       size: {
-        default: 'py-2.5 px-4',
-        sm: 'py-1.5 px-3 text-xs',
-        lg: 'py-3 px-5 text-sm font-semibold',
-        icon: 'size-10 p-0',
-        'icon-sm': 'size-8.5 p-0',
+        default: 'py-2.5 px-4 mobile:min-h-[52px] mobile:rounded-2xl mobile:px-5 mobile:text-base mobile:font-bold',
+        sm: 'py-1.5 px-3 text-xs mobile:min-h-12 mobile:rounded-xl mobile:px-4 mobile:text-[15px] mobile:font-semibold',
+        lg: 'py-3 px-5 text-sm font-semibold mobile:min-h-14 mobile:rounded-2xl mobile:px-6 mobile:text-base mobile:font-extrabold',
+        icon: 'size-10 p-0 mobile:size-12 mobile:rounded-2xl',
+        'icon-sm': 'size-8.5 p-0 mobile:size-12 mobile:rounded-2xl',
       },
     },
     defaultVariants: {

@@ -24,6 +24,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState, Skeleton } from '@/components/ui/feedback';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { formatDateKeyInTz, formatDateTimeInTz, formatTimeInTz } from '@/lib/timezone';
 import { formatVolume, formatWeight } from '@/lib/units';
 import { WEEKDAY_NAMES } from '@/lib/utils';
@@ -35,7 +36,7 @@ import {
   useWorkoutSessionsStore,
 } from '@/stores';
 import type { PlanDay } from '@/types/database';
-import { eachDayOfInterval, format, startOfWeek, subDays } from 'date-fns';
+import { differenceInCalendarDays, eachDayOfInterval, format, startOfWeek, subDays } from 'date-fns';
 import { toast } from 'sonner';
 
 const EMPTY_IDS: string[] = [];
@@ -43,12 +44,14 @@ const EMPTY_DAYS: PlanDay[] = [];
 
 export function ClientHomePage() {
   const { profile } = useAuth();
+  const { isMobile } = useDeviceMode();
   const navigate = useNavigate();
   const unit = profile?.preferred_unit ?? 'lb';
   const tz = profile?.timezone ?? 'America/New_York';
   const clientId = profile?.id ?? null;
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'today' | 'activity' | 'schedule'>('today');
 
   const sessionQueryKey = clientId ? `client-home:${clientId}` : '';
   const sessionIds = useWorkoutSessionsStore((s) =>
@@ -367,6 +370,396 @@ export function ClientHomePage() {
     return Math.min(100, Math.round(base));
   }, [weeklyPct, d.activeAssignment, d.nextAppointment, profile?.goals]);
 
+  const daysSinceLastWorkout = useMemo(() => {
+    const latest = [...d.completedSessions]
+      .filter((s) => Boolean(s.completed_at))
+      .sort((a, b) => (b.completed_at ?? '').localeCompare(a.completed_at ?? ''))[0];
+    if (!latest?.completed_at) return null;
+    return Math.max(0, differenceInCalendarDays(new Date(), new Date(latest.completed_at)));
+  }, [d.completedSessions]);
+
+  // Dedicated oversized athletic mobile Home screen (desktop & tablet unchanged below)
+  if (isMobile) {
+    return (
+      <div className="flex flex-col bg-card">
+        {/* Top Full-Width Segmented Tab Switcher */}
+        <div className="border-b border-line-2 bg-background-1/60 px-4 py-3">
+          <div
+            role="tablist"
+            aria-label="Client home views"
+            className="grid grid-cols-3 rounded-2xl bg-surface p-1"
+          >
+            {(
+              [
+                { id: 'today', label: 'Today' },
+                { id: 'activity', label: 'Activity' },
+                { id: 'schedule', label: 'Schedule' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={mobileTab === tab.id}
+                onClick={() => setMobileTab(tab.id)}
+                className={`min-h-12 rounded-xl text-[15px] font-bold transition-all cursor-pointer ${
+                  mobileTab === tab.id
+                    ? 'bg-layer text-foreground shadow-xs'
+                    : 'text-muted-foreground-1'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {isLoading ? (
+          <div className="space-y-4 p-4">
+            <Skeleton className="h-24 w-full" />
+            <Skeleton className="h-44 w-full" />
+            <Skeleton className="h-24 w-full" />
+          </div>
+        ) : mobileTab === 'today' ? (
+          <div className="space-y-6 px-4 py-5">
+            {/* Oversized Athletic Hero Stat Pair */}
+            <div className="grid grid-cols-2 gap-4 px-1">
+              <div className="text-center">
+                <p className="font-display text-4xl font-black italic tracking-tight tabular-nums text-foreground">
+                  {daysSinceLastWorkout ?? '—'}
+                </p>
+                <p className="mt-1.5 text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                  Days Since Last Workout
+                </p>
+              </div>
+              <div className="text-center">
+                <p className="font-display text-4xl font-black italic tracking-tight tabular-nums text-primary">
+                  {weeklyPct}%
+                </p>
+                <p className="mt-1.5 text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                  Weekly Target ({d.weeklyCompletedCount}/{targetWeeklySessions})
+                </p>
+              </div>
+            </div>
+
+            {/* Hero Today's Workout / Resume Spotlight Card */}
+            <div className="rounded-3xl border border-primary/25 bg-gradient-to-br from-background-1 to-primary/10 p-5 shadow-xs">
+              {d.inProgress ? (
+                <div className="space-y-4">
+                  <div className="flex items-start gap-3.5">
+                    <div className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm">
+                      <Play className="size-7 fill-current" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <Badge variant="solid" className="mb-1.5 text-[11px] uppercase tracking-wider">
+                        In Progress
+                      </Badge>
+                      <h1 className="text-2xl font-extrabold leading-tight tracking-tight text-foreground">
+                        {d.inProgress.title}
+                      </h1>
+                      <p className="mt-1 text-sm text-muted-foreground-1">
+                        Sets autosaved — pick up right where you left off.
+                      </p>
+                    </div>
+                  </div>
+                  <Button size="lg" asChild className="w-full">
+                    <Link to={`/client/workouts/log/${d.inProgress.id}`}>
+                      <Play className="size-5 fill-current" /> Resume Workout
+                    </Link>
+                  </Button>
+                </div>
+              ) : d.activeAssignment && d.todaysDay ? (
+                <div className="space-y-4">
+                  <div className="flex items-start gap-3.5">
+                    <div className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm">
+                      <Dumbbell className="size-7" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold uppercase tracking-widest text-primary">
+                        {d.todaysDay.day_of_week === new Date().getDay()
+                          ? "Today's Workout"
+                          : 'Up Next'}
+                      </p>
+                      <h1 className="mt-0.5 text-2xl font-extrabold leading-tight tracking-tight text-foreground">
+                        {d.todaysDay.name}
+                      </h1>
+                      <p className="mt-1 text-xs font-bold uppercase tracking-wider text-muted-foreground-1">
+                        {d.todaysDay.plan_exercises?.length ?? 0} Exercises
+                        {d.todaysDay.day_of_week != null
+                          ? ` · ${WEEKDAY_NAMES[d.todaysDay.day_of_week]}`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    size="lg"
+                    className="w-full"
+                    disabled={startingSession}
+                    onClick={() =>
+                      handleStartSession(d.activeAssignment!.id, d.todaysDay!.id)
+                    }
+                  >
+                    <Play className="size-5 fill-current" />
+                    {startingSession ? 'Starting...' : 'Start Workout'}
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-4 py-2">
+                  <div className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-primary/12 text-primary">
+                    <Dumbbell className="size-7" />
+                  </div>
+                  <div>
+                    <h1 className="text-lg font-extrabold text-foreground">
+                      No workout plan assigned yet
+                    </h1>
+                    <p className="mt-0.5 text-sm text-muted-foreground-1">
+                      Once your trainer assigns a plan, today&apos;s workout appears here.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Oversized List Section: Training Highlights */}
+            <section className="space-y-3">
+              <h2 className="px-1 text-xs font-bold uppercase tracking-widest text-muted-foreground-1">
+                Training Overview
+              </h2>
+              <div className="divide-y divide-line-2 overflow-hidden rounded-2xl border border-card-line bg-card">
+                {/* Active Plan Row */}
+                <Link
+                  to="/client/workouts"
+                  className="flex min-h-[82px] items-center justify-between gap-3.5 px-4 py-3.5 active:bg-layer-hover"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <div className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-surface text-primary">
+                      <ClipboardList className="size-7" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-[17px] font-bold text-foreground">
+                        {d.activeAssignment?.workout_plans?.name ?? 'Workout Plan'}
+                      </p>
+                      <p className="mt-0.5 truncate text-sm text-muted-foreground-1">
+                        {d.activeAssignment
+                          ? `${d.planDays.length} workout days ›`
+                          : 'View assigned workouts ›'}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 font-display text-lg font-extrabold tabular-nums text-primary">
+                    {d.weeklyCompletedCount}/{targetWeeklySessions}
+                  </span>
+                </Link>
+
+                {/* Next Coaching Session Row */}
+                <Link
+                  to="/client/calendar"
+                  className="flex min-h-[82px] items-center justify-between gap-3.5 px-4 py-3.5 active:bg-layer-hover"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <div className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-surface text-primary">
+                      <CalendarIcon className="size-7" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-[17px] font-bold text-foreground">
+                        {d.nextAppointment ? d.nextAppointment.title : 'Next Coaching Session'}
+                      </p>
+                      <p className="mt-0.5 truncate text-sm text-muted-foreground-1">
+                        {d.nextAppointment
+                          ? `${formatDateTimeInTz(d.nextAppointment.starts_at, tz)} ›`
+                          : 'Book an open slot ›'}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-sm font-extrabold text-primary">
+                    {d.nextAppointment ? formatTimeInTz(d.nextAppointment.starts_at, tz) : 'Book'}
+                  </span>
+                </Link>
+              </div>
+            </section>
+
+            {/* Oversized List Section: Recent Personal Records */}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between px-1">
+                <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground-1">
+                  Recent Personal Records
+                </h2>
+                <Link
+                  to="/client/progress"
+                  className="inline-flex min-h-10 items-center text-sm font-bold text-primary"
+                >
+                  All Progress ›
+                </Link>
+              </div>
+
+              {d.recentPRs.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-line-2 px-4 py-6 text-center text-sm text-muted-foreground-1">
+                  Complete working sets to unlock personal records.
+                </div>
+              ) : (
+                <div className="divide-y divide-line-2 overflow-hidden rounded-2xl border border-card-line bg-card">
+                  {d.recentPRs.map((pr) => (
+                    <div
+                      key={pr.id}
+                      className="flex min-h-[78px] items-center justify-between gap-3.5 px-4 py-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        <div className="flex size-13 shrink-0 items-center justify-center rounded-2xl bg-[#FAF0D1] text-[#A5741E] dark:bg-[#DFB548]/15 dark:text-[#EBC86A]">
+                          <Trophy className="size-6" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-base font-bold text-foreground">
+                            {pr.workout_exercises.exercise_name}
+                          </p>
+                          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground-1">
+                            Personal Record
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-display text-base font-extrabold tabular-nums text-primary">
+                        {pr.actual_weight_kg ? formatWeight(pr.actual_weight_kg, unit) : 'BW'} ×{' '}
+                        {pr.actual_reps ?? '—'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Oversized Coach Feedback Section */}
+            {d.recentFeedback.length > 0 && (
+              <section className="space-y-3">
+                <h2 className="px-1 text-xs font-bold uppercase tracking-widest text-muted-foreground-1">
+                  Coach Feedback
+                </h2>
+                <div className="space-y-2.5">
+                  {d.recentFeedback.map((fb) => (
+                    <Link
+                      key={fb.id}
+                      to={`/client/workouts/history/${fb.workout_session_id}`}
+                      className="flex items-start gap-3.5 rounded-2xl border border-card-line bg-background-1/50 p-4 active:bg-surface"
+                    >
+                      <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary/12 text-primary">
+                        <MessageSquare className="size-5.5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[15px] leading-snug text-foreground">{fb.comment}</p>
+                        <p className="mt-1.5 text-xs font-semibold text-muted-foreground-1">
+                          {fb.trainer?.full_name ?? 'Coach'} ·{' '}
+                          {format(new Date(fb.created_at), 'MMM d')}
+                        </p>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        ) : mobileTab === 'activity' ? (
+          <div className="space-y-5 py-4">
+            <div className="grid grid-cols-2 gap-4 px-5">
+              <div className="rounded-2xl border border-card-line bg-background-1/60 p-4 text-center">
+                <p className="font-display text-3xl font-black italic tabular-nums text-foreground">
+                  {totalRecentSets.toLocaleString()}
+                </p>
+                <p className="mt-1 text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                  Recent Working Sets
+                </p>
+              </div>
+              <div className="rounded-2xl border border-card-line bg-background-1/60 p-4 text-center">
+                <p className="font-display text-3xl font-black italic tabular-nums text-primary">
+                  {formatVolume(totalRecentVolumeKg, unit)}
+                </p>
+                <p className="mt-1 text-[11px] font-bold uppercase tracking-widest text-muted-foreground-1">
+                  Recent Volume
+                </p>
+              </div>
+            </div>
+
+            <div className="border-y border-line-2">
+              <ActivityChartCard
+                selectorSlot={
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-foreground">
+                      Training Activity · 10 Days
+                    </span>
+                    <Link
+                      to="/client/progress"
+                      className="inline-flex min-h-10 items-center gap-1 text-sm font-bold text-primary"
+                    >
+                      Progress ›
+                    </Link>
+                  </div>
+                }
+                leftMetric={{
+                  value: `${weeklyPct}%`,
+                  trend: `${d.weeklyCompletedCount}/${targetWeeklySessions} wk`,
+                  label: 'Completed workouts',
+                }}
+                rightMetric={{
+                  value: totalRecentSets.toLocaleString(),
+                  label: 'Working sets logged',
+                }}
+                data={chartData}
+                diverging
+              />
+            </div>
+
+            {d.completedSessions.length > 0 && (
+              <div className="space-y-3 px-4">
+                <h2 className="px-1 text-xs font-bold uppercase tracking-widest text-muted-foreground-1">
+                  Completed Workouts
+                </h2>
+                <div className="divide-y divide-line-2 overflow-hidden rounded-2xl border border-card-line bg-card">
+                  {d.completedSessions.slice(0, 6).map((s) => (
+                    <Link
+                      key={s.id}
+                      to={`/client/workouts/history/${s.id}`}
+                      className="flex min-h-[78px] items-center justify-between gap-3.5 px-4 py-3 active:bg-layer-hover"
+                    >
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        <div className="flex size-13 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+                          <Dumbbell className="size-6" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-base font-bold text-foreground">{s.title}</p>
+                          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground-1">
+                            {format(new Date(s.completed_at ?? s.created_at), 'MMM d')} ·{' '}
+                            {s.total_working_sets} sets ›
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-display text-base font-extrabold tabular-nums text-primary">
+                        {formatVolume(s.total_volume_kg, unit)}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <DashboardRightPanel
+            calendarTitle="Calendar"
+            timezone={tz}
+            events={calendarEvents}
+            calendarLinkTo="/client/calendar"
+            goalsTitle="Current goals"
+            goalScore={goalScore}
+            goalTrendLabel={`${weeklyPct}% weekly`}
+            statedGoalText={
+              profile?.goals?.trim() || 'Add your fitness goals in Profile to track them here.'
+            }
+            goalsLinkTo="/client/profile"
+            goalsLinkLabel="Edit profile and goals"
+            goalItems={goalItems}
+            loading={isLoading}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full flex-col">
       {/* Top White Canvas Title Bar */}
@@ -380,10 +773,10 @@ export function ClientHomePage() {
           </span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 mobile:w-full mobile:justify-between">
           <Link
             to="/client/workouts"
-            className="text-xs font-medium text-muted-foreground-2 transition-colors hover:text-foreground"
+            className="text-xs font-medium text-muted-foreground-2 transition-colors hover:text-foreground mobile:inline-flex mobile:min-h-11 mobile:items-center mobile:text-sm"
           >
             View plan
           </Link>
@@ -391,7 +784,7 @@ export function ClientHomePage() {
           {d.inProgress ? (
             <Link
               to={`/client/workouts/log/${d.inProgress.id}`}
-              className="inline-flex items-center gap-1 rounded-full border border-[#EDD89A] bg-[#FDF8E6] px-3.5 py-1.5 text-xs font-medium text-[#9A6818] transition-colors hover:bg-[#FAF0D1] dark:border-[#DFB548]/35 dark:bg-[#DFB548]/12 dark:text-[#EBC86A]"
+              className="inline-flex items-center gap-1 rounded-full border border-[#EDD89A] bg-[#FDF8E6] px-3.5 py-1.5 text-xs font-medium text-[#9A6818] transition-colors hover:bg-[#FAF0D1] dark:border-[#DFB548]/35 dark:bg-[#DFB548]/12 dark:text-[#EBC86A] mobile:min-h-11 mobile:px-4 mobile:text-sm"
             >
               Resume workout <ChevronRight className="size-3.5" />
             </Link>
@@ -400,7 +793,7 @@ export function ClientHomePage() {
               type="button"
               disabled={startingSession}
               onClick={() => handleStartSession(d.activeAssignment!.id, d.todaysDay!.id)}
-              className="inline-flex items-center gap-1 rounded-full border border-[#EDD89A] bg-[#FDF8E6] px-3.5 py-1.5 text-xs font-medium text-[#9A6818] transition-colors hover:bg-[#FAF0D1] disabled:opacity-50 dark:border-[#DFB548]/35 dark:bg-[#DFB548]/12 dark:text-[#EBC86A] cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-full border border-[#EDD89A] bg-[#FDF8E6] px-3.5 py-1.5 text-xs font-medium text-[#9A6818] transition-colors hover:bg-[#FAF0D1] disabled:opacity-50 dark:border-[#DFB548]/35 dark:bg-[#DFB548]/12 dark:text-[#EBC86A] cursor-pointer mobile:min-h-11 mobile:px-4 mobile:text-sm"
             >
               {startingSession ? 'Starting...' : 'Start workout'}
               <ChevronRight className="size-3.5" />
@@ -408,7 +801,7 @@ export function ClientHomePage() {
           ) : (
             <Link
               to="/client/calendar"
-              className="inline-flex items-center gap-1 rounded-full border border-[#EDD89A] bg-[#FDF8E6] px-3.5 py-1.5 text-xs font-medium text-[#9A6818] transition-colors hover:bg-[#FAF0D1] dark:border-[#DFB548]/35 dark:bg-[#DFB548]/12 dark:text-[#EBC86A]"
+              className="inline-flex items-center gap-1 rounded-full border border-[#EDD89A] bg-[#FDF8E6] px-3.5 py-1.5 text-xs font-medium text-[#9A6818] transition-colors hover:bg-[#FAF0D1] dark:border-[#DFB548]/35 dark:bg-[#DFB548]/12 dark:text-[#EBC86A] mobile:min-h-11 mobile:px-4 mobile:text-sm"
             >
               Book session <ChevronRight className="size-3.5" />
             </Link>
@@ -543,7 +936,7 @@ export function ClientHomePage() {
                     type="button"
                     onClick={handleRefresh}
                     disabled={refreshing}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-line-2 bg-layer px-3 py-1.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-layer-hover disabled:opacity-50 cursor-pointer"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line-2 bg-layer px-3 py-1.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-layer-hover disabled:opacity-50 cursor-pointer mobile:min-h-11 mobile:rounded-xl mobile:px-3.5 mobile:text-sm"
                   >
                     <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                     Refresh
@@ -608,7 +1001,7 @@ export function ClientHomePage() {
                       </h3>
                       <Link
                         to="/client/progress"
-                        className="text-xs font-medium text-primary hover:underline"
+                        className="text-xs font-medium text-primary hover:underline mobile:inline-flex mobile:min-h-11 mobile:items-center mobile:text-sm"
                       >
                         View all
                       </Link>
@@ -646,7 +1039,7 @@ export function ClientHomePage() {
                       </h3>
                       <Link
                         to="/client/workouts"
-                        className="text-xs font-medium text-primary hover:underline"
+                        className="text-xs font-medium text-primary hover:underline mobile:inline-flex mobile:min-h-11 mobile:items-center mobile:text-sm"
                       >
                         History
                       </Link>

@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import {
   Bell,
   Calendar,
+  ChevronLeft,
   Dumbbell,
   Home,
   LogOut,
@@ -17,12 +18,15 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/BrandLogo';
+import { MobileBottomNav, type MobileNavTab } from '@/components/MobileBottomNav';
+import { PwaInstallBanner, PwaInstallDialog } from '@/components/pwa/PwaInstallGuide';
 import {
   CommandSearchDialog,
   type CommandSearchItem,
 } from '@/components/dashboard/CommandSearchDialog';
 import { UserAvatar } from '@/components/ui/feedback';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { useTheme } from '@/hooks/useTheme';
 import { cn } from '@/lib/utils';
 import { useNotificationsStore } from '@/stores';
@@ -50,14 +54,26 @@ const SIDEBAR_GROUPS = [
   },
 ] as const;
 
+function getClientMobileBackMeta(pathname: string): { label: string; to: string } | null {
+  if (/^\/client\/workouts\/history\/[^/]+/.test(pathname)) {
+    return { label: 'Workout Summary', to: '/client/workouts' };
+  }
+  if (pathname === '/client/notifications') {
+    return { label: 'Notifications', to: '/client' };
+  }
+  return null;
+}
+
 export function ClientLayout() {
   const { profile, signOut } = useAuth();
   const { resolvedTheme, toggleTheme } = useTheme();
+  const { isMobile } = useDeviceMode();
   const location = useLocation();
   const navigate = useNavigate();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
@@ -265,6 +281,130 @@ export function ClientLayout() {
     </div>
   );
 
+  // Dedicated Mobile Phone Shell matching the SpotMe Warm Stone / Terracotta Preline design
+  if (isMobile) {
+    const isLoggingWorkout = location.pathname.startsWith('/client/workouts/log/');
+    const backMeta = getClientMobileBackMeta(location.pathname);
+
+    const mobileTabs: MobileNavTab[] = CLIENT_TABS.map((tab) => ({
+      type: 'link',
+      to: tab.to,
+      label: tab.label,
+      icon: tab.icon,
+      end: tab.end,
+    }));
+
+    return (
+      <div className="flex min-h-dvh flex-col bg-background-1 text-foreground">
+        {/* Compact Mobile Top Frame Bar (hidden during full-screen active workout logging) */}
+        {!isLoggingWorkout && (
+          <header className="sticky top-0 z-30 border-b border-navbar-line bg-navbar/95 backdrop-blur-md safe-top">
+            <div className="flex h-16 items-center justify-between gap-2 px-3.5">
+              {backMeta ? (
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Link
+                    to={backMeta.to}
+                    aria-label="Go back"
+                    className="inline-flex size-12 shrink-0 items-center justify-center rounded-2xl text-foreground active:bg-sidebar-nav-active"
+                  >
+                    <ChevronLeft className="size-6" />
+                  </Link>
+                  <span className="truncate font-display text-lg font-extrabold tracking-tight text-foreground">
+                    {backMeta.label}
+                  </span>
+                </div>
+              ) : (
+                <Link
+                  to="/client"
+                  aria-label="SpotMe Client Home"
+                  className="inline-flex shrink-0 items-center gap-x-2.5 rounded-xl px-1 focus:outline-hidden"
+                >
+                  <BrandLogo
+                    variant="icon"
+                    size="md"
+                    animateIcon
+                    className="size-9 rounded-xl"
+                  />
+                  <span className="font-display text-lg font-extrabold tracking-tight text-foreground">
+                    Spot<span className="text-primary">Me</span>
+                  </span>
+                </Link>
+              )}
+
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(true)}
+                  aria-label="Search"
+                  className="inline-flex size-12 items-center justify-center rounded-2xl text-muted-foreground-2 active:bg-sidebar-nav-active active:text-foreground cursor-pointer"
+                >
+                  <Search className="size-5.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  aria-label="Toggle theme"
+                  className="inline-flex size-12 items-center justify-center rounded-2xl text-muted-foreground-2 active:bg-sidebar-nav-active active:text-foreground cursor-pointer"
+                >
+                  {resolvedTheme === 'dark' ? (
+                    <Sun className="size-5.5" />
+                  ) : (
+                    <Moon className="size-5.5" />
+                  )}
+                </button>
+                <Link
+                  to="/client/notifications"
+                  aria-label="Notifications"
+                  className="relative inline-flex size-12 items-center justify-center rounded-2xl text-muted-foreground-2 active:bg-sidebar-nav-active active:text-foreground"
+                >
+                  <Bell className="size-5.5" />
+                  {unreadCount > 0 && (
+                    <span className="absolute end-1.5 top-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  )}
+                </Link>
+              </div>
+            </div>
+          </header>
+        )}
+
+        {/* Dismissible Mobile PWA Install Banner (hidden during active workout logging) */}
+        {!isLoggingWorkout && (
+          <PwaInstallBanner onOpenGuide={() => setInstallGuideOpen(true)} />
+        )}
+
+        {/* Main Content Canvas */}
+        <main
+          className={cn(
+            'flex-1 bg-card',
+            isLoggingWorkout
+              ? 'px-0 pt-0 pb-[calc(7rem+env(safe-area-inset-bottom))]'
+              : isDashboardHome
+                ? 'overflow-hidden pb-[calc(6.5rem+env(safe-area-inset-bottom))]'
+                : 'px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))]'
+          )}
+        >
+          <Outlet />
+        </main>
+
+        {/* Mobile Bottom Tab Navigation (hidden during active workout logging to prevent accidental taps) */}
+        {!isLoggingWorkout && (
+          <MobileBottomNav ariaLabel="Mobile client navigation" tabs={mobileTabs} />
+        )}
+
+        <CommandSearchDialog
+          open={searchOpen}
+          onOpenChange={setSearchOpen}
+          items={searchItems}
+          placeholder="Search workouts, calendar, or progress..."
+        />
+        <PwaInstallDialog open={installGuideOpen} onOpenChange={setInstallGuideOpen} />
+      </div>
+    );
+  }
+
+  // Existing Desktop & Tablet Layout (unchanged)
   return (
     <div className="flex min-h-dvh flex-col bg-background-1 text-foreground">
       {/* Slim Full-Width Top Frame Bar */}

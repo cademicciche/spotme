@@ -57,7 +57,7 @@ export function TabsList({ className, ...props }: React.HTMLAttributes<HTMLDivEl
       role="tablist"
       aria-orientation="horizontal"
       className={cn(
-        'inline-flex items-center gap-x-1 rounded-lg bg-surface p-1 text-muted-foreground-1',
+        'inline-flex items-center gap-x-1 rounded-lg bg-surface p-1 text-muted-foreground-1 mobile:flex mobile:w-full mobile:flex-nowrap mobile:overflow-x-auto mobile:rounded-xl mobile:p-1.5 no-scrollbar',
         className
       )}
       {...props}
@@ -86,7 +86,7 @@ export function TabsTrigger({ value, className, onClick, ...props }: TabsTrigger
         setValue(value);
       }}
       className={cn(
-        'inline-flex items-center justify-center gap-x-2 whitespace-nowrap rounded-md px-3.5 py-2 text-sm font-medium transition-all focus:outline-hidden cursor-pointer',
+        'inline-flex items-center justify-center gap-x-2 whitespace-nowrap rounded-md px-3.5 py-2 text-sm font-medium transition-all focus:outline-hidden cursor-pointer mobile:min-h-12 mobile:flex-1 mobile:rounded-xl mobile:px-4 mobile:py-3 mobile:text-[15px] mobile:font-bold',
         isActive
           ? 'bg-layer text-primary shadow-2xs font-semibold'
           : 'text-muted-foreground-1 hover:text-foreground',
@@ -138,7 +138,7 @@ export function Switch({
     <label
       htmlFor={inputId}
       className={cn(
-        'relative inline-block h-6 w-11 shrink-0 cursor-pointer',
+        'relative inline-block h-6 w-11 shrink-0 cursor-pointer mobile:h-7 mobile:w-13',
         disabled && 'pointer-events-none opacity-50',
         className
       )}
@@ -155,7 +155,7 @@ export function Switch({
         {...props}
       />
       <span className="absolute inset-0 rounded-full bg-surface-1 transition-colors duration-200 ease-in-out peer-checked:bg-primary-checked peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 peer-focus-visible:ring-offset-2" />
-      <span className="absolute start-0.5 top-1/2 size-5 -translate-y-1/2 rounded-full bg-switch shadow-xs transition-transform duration-200 ease-in-out peer-checked:translate-x-full" />
+      <span className="absolute start-0.5 top-1/2 size-5 -translate-y-1/2 rounded-full bg-switch shadow-xs transition-transform duration-200 ease-in-out peer-checked:translate-x-full mobile:size-6" />
     </label>
   );
 }

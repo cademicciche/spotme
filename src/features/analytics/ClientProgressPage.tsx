@@ -329,7 +329,7 @@ export function ClientProgressPage() {
 
             {/* Exercise Progression Chart */}
             <Card>
-              <CardHeader className="flex-row items-center justify-between gap-2 space-y-0">
+              <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 mobile:flex-col mobile:items-stretch mobile:gap-3">
                 <div>
                   <CardTitle>Exercise Strength Progression</CardTitle>
                   <CardDescription>Top set weight &amp; est. 1RM ({unit})</CardDescription>
@@ -338,7 +338,7 @@ export function ClientProgressPage() {
                   <NativeSelect
                     value={activeExName}
                     onChange={(e) => setSelectedExercise(e.target.value)}
-                    className="w-44 h-9 text-xs"
+                    className="w-44 h-9 text-xs mobile:w-full"
                   >
                     {exerciseNames.map((n) => (
                       <option key={n} value={n}>

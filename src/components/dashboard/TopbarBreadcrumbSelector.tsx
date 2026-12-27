@@ -114,7 +114,7 @@ export function TopbarBreadcrumbSelector({
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((prev) => !prev)}
         className={cn(
-          'inline-flex max-w-[210px] items-center gap-x-2 rounded-lg px-2 py-1.5 text-sm font-medium text-foreground transition-colors cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40',
+          'inline-flex max-w-[210px] items-center gap-x-2 rounded-lg px-2 py-1.5 text-sm font-medium text-foreground transition-colors cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 mobile:min-h-11 mobile:max-w-[180px] mobile:rounded-xl mobile:px-2.5',
           open ? 'bg-sidebar-nav-active' : 'hover:bg-sidebar-nav-active/70'
         )}
       >
@@ -155,7 +155,7 @@ export function TopbarBreadcrumbSelector({
                     setOpen(false);
                   }}
                   className={cn(
-                    'flex w-full items-center justify-between gap-x-2.5 px-3.5 py-2 text-left text-sm transition-colors cursor-pointer',
+                    'flex w-full items-center justify-between gap-x-2.5 px-3.5 py-2 text-left text-sm transition-colors cursor-pointer mobile:min-h-11 mobile:py-2.5',
                     isSelected
                       ? 'font-medium text-foreground bg-dropdown-item-hover/70'
                       : 'text-dropdown-item-foreground hover:bg-dropdown-item-hover'
@@ -199,7 +199,7 @@ export function TopbarBreadcrumbSelector({
                       setOpen(false);
                       action.onSelect();
                     }}
-                    className="flex w-full items-center gap-x-2.5 px-3.5 py-2 text-left text-sm text-dropdown-item-foreground transition-colors hover:bg-dropdown-item-hover cursor-pointer"
+                    className="flex w-full items-center gap-x-2.5 px-3.5 py-2 text-left text-sm text-dropdown-item-foreground transition-colors hover:bg-dropdown-item-hover cursor-pointer mobile:min-h-11 mobile:py-2.5"
                   >
                     <span className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground-2">
                       {action.icon}

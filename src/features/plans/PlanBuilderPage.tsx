@@ -117,12 +117,12 @@ function SortableExerciseRow({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            className="cursor-grab rounded-lg p-1 text-muted-foreground hover:bg-muted active:cursor-grabbing"
+            className="cursor-grab rounded-lg p-1 text-muted-foreground hover:bg-muted active:cursor-grabbing mobile:inline-flex mobile:size-11 mobile:items-center mobile:justify-center mobile:rounded-xl"
             aria-label={`Drag to reorder ${item.exercise_name}`}
             {...attributes}
             {...listeners}
           >
-            <GripVertical className="h-4 w-4" />
+            <GripVertical className="h-4 w-4 mobile:size-5" />
           </button>
           <span className="font-bold text-sm text-foreground">{item.exercise_name}</span>
           {item.superset_group && (
@@ -302,7 +302,7 @@ function SortableExerciseRow({
           value={item.notes}
           onChange={(e) => onChange({ ...item, notes: e.target.value })}
           placeholder="Coaching notes for this exercise (optional)..."
-          className="h-8.5 text-xs"
+          className="h-8.5 text-xs mobile:h-11 mobile:text-base"
         />
       </div>
     </div>
@@ -733,7 +733,7 @@ export function PlanBuilderPage() {
                   updateDay(day.localId, (d) => ({ ...d, notes: e.target.value }))
                 }
                 placeholder={`Day ${dayIdx + 1} warm-up or conditioning notes...`}
-                className="mt-2 h-8.5 text-xs"
+                className="mt-2 h-8.5 text-xs mobile:h-11 mobile:text-base"
               />
             </CardHeader>
 
@@ -841,6 +841,13 @@ export function PlanBuilderPage() {
           </div>
         </DialogContent>
       </Dialog>
+      {/* Mobile Full-Width Bottom Publish Button */}
+      <div className="hidden mobile:block">
+        <Button type="submit" size="lg" className="w-full" disabled={saving}>
+          <Save className="size-4.5" />
+          {saving ? 'Publishing...' : isNew ? 'Publish Plan (v1)' : `Publish v${currentVersionNumber + 1}`}
+        </Button>
+      </div>
     </form>
   );
 }

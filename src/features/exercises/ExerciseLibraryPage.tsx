@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Dumbbell, Edit2, Plus, Search, Trash2 } from 'lucide-react';
+import { Dumbbell, Edit2, Plus, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -14,6 +14,7 @@ import {
 import { EmptyState, ErrorState, PageHeader, Skeleton } from '@/components/ui/feedback';
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useDeviceMode } from '@/hooks/useDeviceMode';
 import { useExercisesStore } from '@/stores';
 import type {
   Exercise,
@@ -98,6 +99,8 @@ const emptyForm: ExerciseFormState = {
 
 export function ExerciseLibraryPage() {
   const { profile } = useAuth();
+  const { isMobile } = useDeviceMode();
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const exercises = useExercisesStore((s) => s.items);
   const loading = useExercisesStore((s) => s.loading);
@@ -216,6 +219,21 @@ export function ExerciseLibraryPage() {
     setDialogOpen(true);
   };
 
+  const activeFilterCount =
+    (muscleFilter !== 'all' ? 1 : 0) +
+    (equipmentFilter !== 'all' ? 1 : 0) +
+    (typeFilter !== 'all' ? 1 : 0) +
+    (difficultyFilter !== 'all' ? 1 : 0) +
+    (scopeFilter !== 'all' ? 1 : 0);
+
+  const clearFilters = () => {
+    setMuscleFilter('all');
+    setEquipmentFilter('all');
+    setTypeFilter('all');
+    setDifficultyFilter('all');
+    setScopeFilter('all');
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -229,78 +247,175 @@ export function ExerciseLibraryPage() {
       />
 
       {/* Filters */}
-      <Card>
-        <CardContent className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
-          <div className="relative sm:col-span-2">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search exercises or cues..."
-              className="pl-10"
-            />
-          </div>
-          <NativeSelect
-            aria-label="Filter by muscle group"
-            value={muscleFilter}
-            onChange={(e) => setMuscleFilter(e.target.value)}
-          >
-            <option value="all">All muscles</option>
-            {MUSCLE_GROUPS.map((m) => (
-              <option key={m} value={m}>
-                {m.replace('_', ' ')}
-              </option>
-            ))}
-          </NativeSelect>
-          <NativeSelect
-            aria-label="Filter by equipment"
-            value={equipmentFilter}
-            onChange={(e) => setEquipmentFilter(e.target.value)}
-          >
-            <option value="all">All equipment</option>
-            {EQUIPMENT_OPTIONS.map((eq) => (
-              <option key={eq} value={eq}>
-                {eq.replace('_', ' ')}
-              </option>
-            ))}
-          </NativeSelect>
-          <NativeSelect
-            aria-label="Filter by type"
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-          >
-            <option value="all">All types</option>
-            {TYPE_OPTIONS.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </NativeSelect>
-          <div className="flex gap-2">
-            <NativeSelect
-              aria-label="Filter by difficulty"
-              value={difficultyFilter}
-              onChange={(e) => setDifficultyFilter(e.target.value)}
+      {isMobile ? (
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground-1" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search exercises or cues..."
+                className="pl-10"
+              />
+            </div>
+            <Button
+              type="button"
+              variant={mobileFiltersOpen || activeFilterCount > 0 ? 'soft' : 'outline'}
+              onClick={() => setMobileFiltersOpen((v) => !v)}
+              aria-expanded={mobileFiltersOpen}
+              className="shrink-0"
             >
-              <option value="all">Any level</option>
-              {DIFFICULTY_OPTIONS.map((d) => (
-                <option key={d} value={d}>
-                  {d}
+              <SlidersHorizontal className="size-4" />
+              Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+            </Button>
+          </div>
+
+          {mobileFiltersOpen && (
+            <Card>
+              <CardContent className="grid grid-cols-1 gap-2.5 p-4">
+                <NativeSelect
+                  aria-label="Filter by muscle group"
+                  value={muscleFilter}
+                  onChange={(e) => setMuscleFilter(e.target.value)}
+                >
+                  <option value="all">All muscles</option>
+                  {MUSCLE_GROUPS.map((m) => (
+                    <option key={m} value={m}>
+                      {m.replace('_', ' ')}
+                    </option>
+                  ))}
+                </NativeSelect>
+                <NativeSelect
+                  aria-label="Filter by equipment"
+                  value={equipmentFilter}
+                  onChange={(e) => setEquipmentFilter(e.target.value)}
+                >
+                  <option value="all">All equipment</option>
+                  {EQUIPMENT_OPTIONS.map((eq) => (
+                    <option key={eq} value={eq}>
+                      {eq.replace('_', ' ')}
+                    </option>
+                  ))}
+                </NativeSelect>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <NativeSelect
+                    aria-label="Filter by type"
+                    value={typeFilter}
+                    onChange={(e) => setTypeFilter(e.target.value)}
+                  >
+                    <option value="all">All types</option>
+                    {TYPE_OPTIONS.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                  <NativeSelect
+                    aria-label="Filter by difficulty"
+                    value={difficultyFilter}
+                    onChange={(e) => setDifficultyFilter(e.target.value)}
+                  >
+                    <option value="all">Any level</option>
+                    {DIFFICULTY_OPTIONS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
+                <NativeSelect
+                  aria-label="Filter by ownership"
+                  value={scopeFilter}
+                  onChange={(e) => setScopeFilter(e.target.value as 'all' | 'custom' | 'global')}
+                >
+                  <option value="all">All exercises</option>
+                  <option value="global">Global library</option>
+                  <option value="custom">My custom exercises</option>
+                </NativeSelect>
+                {activeFilterCount > 0 && (
+                  <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      ) : (
+        <Card>
+          <CardContent className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
+            <div className="relative sm:col-span-2">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search exercises or cues..."
+                className="pl-10"
+              />
+            </div>
+            <NativeSelect
+              aria-label="Filter by muscle group"
+              value={muscleFilter}
+              onChange={(e) => setMuscleFilter(e.target.value)}
+            >
+              <option value="all">All muscles</option>
+              {MUSCLE_GROUPS.map((m) => (
+                <option key={m} value={m}>
+                  {m.replace('_', ' ')}
                 </option>
               ))}
             </NativeSelect>
             <NativeSelect
-              aria-label="Filter by ownership"
-              value={scopeFilter}
-              onChange={(e) => setScopeFilter(e.target.value as 'all' | 'custom' | 'global')}
+              aria-label="Filter by equipment"
+              value={equipmentFilter}
+              onChange={(e) => setEquipmentFilter(e.target.value)}
             >
-              <option value="all">All</option>
-              <option value="global">Global</option>
-              <option value="custom">Mine</option>
+              <option value="all">All equipment</option>
+              {EQUIPMENT_OPTIONS.map((eq) => (
+                <option key={eq} value={eq}>
+                  {eq.replace('_', ' ')}
+                </option>
+              ))}
             </NativeSelect>
-          </div>
-        </CardContent>
-      </Card>
+            <NativeSelect
+              aria-label="Filter by type"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+            >
+              <option value="all">All types</option>
+              {TYPE_OPTIONS.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </NativeSelect>
+            <div className="flex gap-2">
+              <NativeSelect
+                aria-label="Filter by difficulty"
+                value={difficultyFilter}
+                onChange={(e) => setDifficultyFilter(e.target.value)}
+              >
+                <option value="all">Any level</option>
+                {DIFFICULTY_OPTIONS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </NativeSelect>
+              <NativeSelect
+                aria-label="Filter by ownership"
+                value={scopeFilter}
+                onChange={(e) => setScopeFilter(e.target.value as 'all' | 'custom' | 'global')}
+              >
+                <option value="all">All</option>
+                <option value="global">Global</option>
+                <option value="custom">Mine</option>
+              </NativeSelect>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {loading && exercises.length === 0 ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
