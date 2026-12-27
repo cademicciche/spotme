@@ -139,7 +139,7 @@ export function InviteAcceptPage() {
             </div>
             <h1 className="text-lg font-bold">Invitation not found</h1>
             <p className="text-sm text-muted-foreground">
-              This invitation link is invalid or malformed. Ask your trainer to send a fresh invite.
+              This invitation link is invalid. Ask your trainer to send a new invite.
             </p>
             <Button asChild variant="outline" className="w-full">
               <Link to="/login">Go to Sign in</Link>

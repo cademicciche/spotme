@@ -190,7 +190,7 @@ export function NotificationsPage() {
             <CardHeader>
               <CardTitle>Notification Preferences</CardTitle>
               <CardDescription>
-                Choose which events trigger in-app alerts and transactional emails.
+                Choose which updates you receive in SpotMe and by email.
               </CardDescription>
             </CardHeader>
             <CardContent className="divide-y divide-line-2">

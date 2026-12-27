@@ -135,7 +135,7 @@ export function TrainerPlansPage() {
     <div className="space-y-5">
       <PageHeader
         title="Workout Plans"
-        description="Build reusable, versioned training programs with sets, reps, tempo, and supersets."
+        description="Build reusable training programs with sets, reps, tempo, and supersets."
         actions={
           <>
             <Button variant="outline" onClick={() => setShowArchived((s) => !s)}>
@@ -269,7 +269,7 @@ export function TrainerPlansPage() {
           <DialogHeader>
             <DialogTitle>Assign &ldquo;{assignTargetPlan?.name}&rdquo;</DialogTitle>
             <DialogDescription>
-              Select an actively linked client and start date.
+              Choose a client and start date.
             </DialogDescription>
           </DialogHeader>
           <form

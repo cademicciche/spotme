@@ -79,7 +79,7 @@ export function InviteClientDialog({ open, onOpenChange }: InviteClientDialogPro
 
       const link = `${getAppOrigin()}/invite/${result.raw_token}`;
       setCreatedLink(link);
-      toast.success('Invitation created! Share the unique link or let email delivery handle it.');
+      toast.success('Invitation sent! You can also share the link directly.');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to create invitation');
     }
@@ -102,7 +102,7 @@ export function InviteClientDialog({ open, onOpenChange }: InviteClientDialogPro
             Invite a new client
           </DialogTitle>
           <DialogDescription>
-            Creates a single-use, 7-day hashed invitation token and queues a branded email invite.
+            Sends an email invite and creates a personal 7-day invite link.
           </DialogDescription>
         </DialogHeader>
 
@@ -110,12 +110,12 @@ export function InviteClientDialog({ open, onOpenChange }: InviteClientDialogPro
           <div className="space-y-4">
             <Alert variant="success" title={`Invitation ready for ${name}`}>
               <p className="mt-1 text-xs opacity-90">
-                Save or share this link now. For security, the raw token is never stored in plain
-                text after creation (you can always resend to generate a new link).
+                Copy and share this link now if you&apos;d like — for security, it&apos;s only shown
+                once (you can always resend to create a new link).
               </p>
             </Alert>
             <div className="space-y-1.5">
-              <Label>Unique invitation link</Label>
+              <Label>Invitation link</Label>
               <div className="flex gap-2">
                 <Input value={createdLink} readOnly className="font-mono text-xs" />
                 <Button type="button" onClick={copyLink} className="shrink-0">
@@ -204,7 +204,7 @@ export function InviteLinkCopyBanner({
     <div className="mb-4 flex flex-col gap-3 rounded-xl border border-primary/25 bg-primary/10 p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-          <Link2 className="size-4 text-primary" /> Fresh invitation link generated
+          <Link2 className="size-4 text-primary" /> New invitation link ready
         </p>
         <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground-1">{link}</p>
       </div>

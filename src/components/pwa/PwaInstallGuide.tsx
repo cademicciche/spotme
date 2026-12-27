@@ -561,7 +561,7 @@ export function PwaInstallDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <div className="flex items-center gap-2">
-            <Badge>PWA App</Badge>
+            <Badge>Mobile App</Badge>
             <DialogTitle>Install SpotMe</DialogTitle>
           </div>
           <DialogDescription>

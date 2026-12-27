@@ -234,7 +234,7 @@ export function ClientProgressPage() {
     <div className="space-y-5">
       <PageHeader
         title="Progress"
-        description={`Training analytics in ${unit.toUpperCase()}. Working volume = sum(weight × reps) for completed working sets.`}
+        description={`Track your training volume, strength trends, and personal records in ${unit.toUpperCase()}.`}
         actions={
           <NativeSelect
             aria-label="Date range"

@@ -315,8 +315,7 @@ export function ClientCalendarPage() {
           <DialogHeader>
             <DialogTitle>Book an Available Slot</DialogTitle>
             <DialogDescription>
-              Times shown in your time zone ({tz}). Concurrency-safe booking ensures no double
-              bookings.
+              Times are shown in your local time zone ({tz}).
             </DialogDescription>
           </DialogHeader>
 

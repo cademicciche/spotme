@@ -94,7 +94,7 @@ export function LoginPage() {
           </div>
           <CardTitle className="text-xl">Sign in to SpotMe</CardTitle>
           <CardDescription>
-            Trainers and invited clients sign in with their email and password.
+            Enter your email and password to continue.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -144,7 +144,7 @@ export function LoginPage() {
               Create a trainer account
             </Link>
             <p className="mt-2 text-xs">
-              Clients join via the invitation link shared by their trainer.
+              Clients can join using the invite link from their trainer.
             </p>
           </div>
         </CardContent>
@@ -196,7 +196,7 @@ export function RegisterTrainerPage() {
           </div>
           <CardTitle className="text-xl">Create your trainer account</CardTitle>
           <CardDescription>
-            Build workout programs, invite clients, track adherence, and manage bookings.
+            Create workout plans, invite clients, track progress, and manage sessions.
           </CardDescription>
         </CardHeader>
         <CardContent>

@@ -83,7 +83,7 @@ export function TrainerClientsPage() {
     try {
       const res = await resendInvitation(invitationId, trainerId ?? undefined, 168);
       setResentLink(`${getAppOrigin()}/invite/${res.raw_token}`);
-      toast.success('Invitation resent with a fresh 7-day token');
+      toast.success('Invitation resent with a new 7-day link');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to resend invite');
     }
@@ -259,7 +259,7 @@ export function TrainerClientsPage() {
             <EmptyState
               icon={<Mail className="h-6 w-6" />}
               title="No invitations sent yet"
-              description="Send a secure single-use invitation link to onboard a client onto SpotMe."
+              description="Send an invitation link to add a client to SpotMe."
               action={
                 <Button onClick={() => setInviteOpen(true)}>
                   <UserPlus className="h-4 w-4" /> Send first invite
@@ -311,7 +311,7 @@ export function TrainerClientsPage() {
                             onClick={() => handleResend(inv.id)}
                             disabled={invitationSaving}
                           >
-                            <RefreshCw className="h-3.5 w-3.5" /> Resend &amp; New Link
+                            <RefreshCw className="h-3.5 w-3.5" /> Resend Invite
                           </Button>
                           {eff === 'pending' && (
                             <Button

@@ -392,7 +392,7 @@ export function TrainerCalendarPage() {
     <div className="space-y-5">
       <PageHeader
         title="Calendar & Availability"
-        description={`Displayed in ${tz}. Overlapping bookings are blocked atomically in PostgreSQL.`}
+        description={`Shown in ${tz}. Double bookings are automatically prevented.`}
         actions={
           <Button onClick={() => setBookOpen(true)}>
             <CalendarPlus className="h-4 w-4" /> Book Session
@@ -434,7 +434,7 @@ export function TrainerCalendarPage() {
           <Card>
             <CardHeader>
               <CardTitle>Weekly Recurring Availability</CardTitle>
-              <CardDescription>Local hours in {tz} when clients can self-book.</CardDescription>
+              <CardDescription>Hours in {tz} when clients can book sessions.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
@@ -591,7 +591,7 @@ export function TrainerCalendarPage() {
             <CardHeader>
               <CardTitle>Booking Rules &amp; Defaults</CardTitle>
               <CardDescription>
-                Enforced both in the slot picker and atomically inside PostgreSQL RPCs.
+                Applied automatically whenever you or a client books a session.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -703,7 +703,7 @@ export function TrainerCalendarPage() {
           <DialogHeader>
             <DialogTitle>Book Training Session</DialogTitle>
             <DialogDescription>
-              Time is entered in {tz} and stored in UTC with atomic overlap protection.
+              Times are shown in {tz}. Overlapping sessions are automatically prevented.
             </DialogDescription>
           </DialogHeader>
           <form

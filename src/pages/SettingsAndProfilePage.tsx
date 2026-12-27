@@ -110,7 +110,7 @@ export function SettingsAndProfilePage() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="prof-tz">IANA Time Zone</Label>
+                <Label htmlFor="prof-tz">Time Zone</Label>
                 <NativeSelect
                   id="prof-tz"
                   value={timezone}
@@ -193,11 +193,10 @@ export function SettingsAndProfilePage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Smartphone className="h-4 w-4 text-primary" /> Install SpotMe App (PWA)
+            <Smartphone className="h-4 w-4 text-primary" /> Install SpotMe App
           </CardTitle>
           <CardDescription>
-            Follow the animated step-by-step guide to add SpotMe to your iOS or Android home screen
-            for full-screen, offline-ready workout logging.
+            Add SpotMe to your iOS or Android home screen for full-screen, offline-ready workouts.
           </CardDescription>
         </CardHeader>
         <CardContent>

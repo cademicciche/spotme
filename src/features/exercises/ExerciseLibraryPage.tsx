@@ -238,7 +238,7 @@ export function ExerciseLibraryPage() {
     <div className="space-y-5">
       <PageHeader
         title="Exercise Library"
-        description="Browse global movements or create private custom exercises for your clients."
+        description="Browse the exercise library or create custom exercises for your clients."
         actions={
           <Button onClick={openCreate}>
             <Plus className="h-4 w-4" /> Custom Exercise
@@ -507,8 +507,7 @@ export function ExerciseLibraryPage() {
           <DialogHeader>
             <DialogTitle>{form.id ? 'Edit Custom Exercise' : 'New Custom Exercise'}</DialogTitle>
             <DialogDescription>
-              Private custom exercises are visible only to you and clients assigned a plan using
-              them.
+              Custom exercises are only visible to you and clients on plans that include them.
             </DialogDescription>
           </DialogHeader>
           <form

@@ -1060,7 +1060,7 @@ export function TrainerDashboardPage() {
                 <p className="text-xs text-muted-foreground-1">
                   {selectedClient
                     ? `Completed sessions logged by ${selectedClient.full_name}`
-                    : 'Review prescribed vs actual performance across your clients'}
+                    : "Review your clients' latest workout results"}
                 </p>
               </div>
               <button

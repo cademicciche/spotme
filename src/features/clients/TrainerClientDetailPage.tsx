@@ -204,7 +204,7 @@ export function TrainerClientDetailPage() {
     if (!trainerId || !clientId) return;
     try {
       await updateRelationshipStatus(trainerId, clientId, status);
-      toast.success('Relationship status updated');
+      toast.success('Client status updated');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Update failed');
     }
@@ -282,7 +282,7 @@ export function TrainerClientDetailPage() {
     return (
       <ErrorState
         title="Client not accessible"
-        message="This client is not actively linked to your trainer account."
+        message="You don't have access to this client profile."
       />
     );
   }
@@ -291,7 +291,7 @@ export function TrainerClientDetailPage() {
     return (
       <ErrorState
         title="Client not accessible"
-        message="This client is not actively linked to your trainer account."
+        message="You don't have access to this client profile."
       />
     );
   }
@@ -396,7 +396,7 @@ export function TrainerClientDetailPage() {
               <EmptyState
                 icon={<Dumbbell className="h-5 w-5" />}
                 title="No workouts logged yet"
-                description="Once this client starts or completes an assigned workout, their prescribed vs actual results will appear here."
+                description="Once this client logs a workout, their planned vs. actual results will appear here."
               />
             ) : (
               sessions.map((s) => (
@@ -476,7 +476,7 @@ export function TrainerClientDetailPage() {
                     <div>
                       <CardTitle className="text-lg">{activeSession.title}</CardTitle>
                       <CardDescription>
-                        Prescribed snapshot vs actual logged performance
+                        Planned vs. logged performance
                       </CardDescription>
                     </div>
                     <Badge variant={activeSession.status === 'completed' ? 'success' : 'default'}>
@@ -692,7 +692,7 @@ export function TrainerClientDetailPage() {
             ) : (
               <EmptyState
                 title="Select a workout to review"
-                description="Choose any logged workout on the left to inspect prescribed vs actual sets and leave coaching feedback."
+                description="Select a workout to review sets and leave coaching feedback."
               />
             )}
           </div>
@@ -789,7 +789,7 @@ export function TrainerClientDetailPage() {
                     <Lock className="h-4 w-4 text-primary" /> Private Trainer Notes
                   </CardTitle>
                   <CardDescription>
-                    Protected by database RLS — clients can never read these notes via UI or API.
+                    Only visible to you — clients cannot see these notes.
                   </CardDescription>
                 </div>
                 <Badge variant="navy">Trainer Only</Badge>
@@ -855,8 +855,8 @@ export function TrainerClientDetailPage() {
           <DialogHeader>
             <DialogTitle>Assign Workout Plan</DialogTitle>
             <DialogDescription>
-              Assigns the latest published version of a plan to {client.full_name}. Future plan
-              edits will not alter completed workouts.
+              Assign the latest version of a plan to {client.full_name}. Future updates won&apos;t
+              change completed workouts.
             </DialogDescription>
           </DialogHeader>
           <form

@@ -527,7 +527,7 @@ export function PlanBuilderPage() {
       toast.success(
         isNew
           ? 'Workout plan created (v1)'
-          : `Saved immutable version v${version.version_number} (past workouts preserved)`
+          : `Saved v${version.version_number} — past completed workouts stay unchanged`
       );
       if (isNew) {
         navigate(`/trainer/plans/${targetPlanId}`, { replace: true });
@@ -646,8 +646,8 @@ export function PlanBuilderPage() {
                   onChange={(e) => setUpdateActiveAssignments(e.target.checked)}
                   className="size-4 shrink-0 rounded-sm border-input text-primary focus:ring-primary"
                 />
-                Apply this new version to future workouts for active assigned clients (completed
-                history stays immutable)
+                Apply these updates to future workouts for assigned clients (completed workouts
+                won&apos;t change)
               </label>
             </div>
           )}
@@ -806,7 +806,7 @@ export function PlanBuilderPage() {
           <DialogHeader>
             <DialogTitle>Add Exercise</DialogTitle>
             <DialogDescription>
-              Pick from the global SpotMe library or your custom exercises.
+              Choose from the SpotMe exercise library or your custom exercises.
             </DialogDescription>
           </DialogHeader>
           <div className="relative mb-3">
