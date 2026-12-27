@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { cn, getInitials } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -15,20 +15,28 @@ export function UserAvatar({
 }: {
   name: string;
   avatarUrl?: string | null;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
 }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFailedUrl(null);
+  }, [avatarUrl]);
+
   const sizes = {
     sm: 'size-8 text-xs',
     md: 'size-10 text-sm',
     lg: 'size-14 text-base',
+    xl: 'size-20 text-xl',
   };
 
-  if (avatarUrl) {
+  if (avatarUrl && failedUrl !== avatarUrl) {
     return (
       <img
         src={avatarUrl}
         alt={name}
+        onError={() => setFailedUrl(avatarUrl)}
         className={cn(
           'shrink-0 rounded-full border border-layer-line object-cover shadow-2xs',
           sizes[size],

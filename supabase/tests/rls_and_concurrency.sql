@@ -386,4 +386,67 @@ begin
   perform pg_temp.reset_admin();
 end $$;
 
+-- ============================================================================
+-- TEST 7: Avatars storage bucket configuration & per-user folder RLS
+-- ============================================================================
+do $$
+declare
+  v_public boolean;
+  v_limit bigint;
+  v_mimes text[];
+  v_count int;
+  v_failed boolean := false;
+begin
+  select public, file_size_limit, allowed_mime_types
+    into v_public, v_limit, v_mimes
+  from storage.buckets
+  where id = 'avatars';
+
+  assert v_public is true, 'avatars bucket must be public';
+  assert v_limit = 2097152, 'avatars bucket file_size_limit must be 2 MiB';
+  assert v_mimes @> array['image/jpeg', 'image/png', 'image/webp'], 'avatars bucket must allow JPEG/PNG/WebP';
+  assert not (v_mimes @> array['image/svg+xml']), 'avatars bucket must NOT allow SVG';
+
+  -- Client A can insert into their own folder
+  perform pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+  insert into storage.objects (bucket_id, name, owner)
+  values ('avatars', '33333333-3333-4333-8333-333333333333/test-avatar.webp', '33333333-3333-4333-8333-333333333333');
+
+  -- Client B cannot list, overwrite, or delete Client A's avatar object
+  perform pg_temp.act_as('44444444-4444-4444-8444-444444444444');
+  select count(*) into v_count
+  from storage.objects
+  where bucket_id = 'avatars' and name = '33333333-3333-4333-8333-333333333333/test-avatar.webp';
+  assert v_count = 0, 'Users must not be able to list other users avatar objects';
+
+  v_failed := false;
+  begin
+    insert into storage.objects (bucket_id, name, owner)
+    values ('avatars', '33333333-3333-4333-8333-333333333333/hijack.webp', '44444444-4444-4444-8444-444444444444');
+  exception when others then
+    v_failed := true;
+  end;
+  assert v_failed, 'Users must NOT be able to upload into another users avatar folder';
+
+  delete from storage.objects
+  where bucket_id = 'avatars' and name = '33333333-3333-4333-8333-333333333333/test-avatar.webp';
+
+  -- Owner can still see and delete their own avatar object
+  perform pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+  select count(*) into v_count
+  from storage.objects
+  where bucket_id = 'avatars' and name = '33333333-3333-4333-8333-333333333333/test-avatar.webp';
+  assert v_count = 1, 'Other users delete attempt must not remove owners avatar';
+
+  delete from storage.objects
+  where bucket_id = 'avatars' and name = '33333333-3333-4333-8333-333333333333/test-avatar.webp';
+
+  select count(*) into v_count
+  from storage.objects
+  where bucket_id = 'avatars' and name = '33333333-3333-4333-8333-333333333333/test-avatar.webp';
+  assert v_count = 0, 'Owner must be able to delete their own avatar object';
+
+  perform pg_temp.reset_admin();
+end $$;
+
 rollback;

@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { AlertCircle, ArrowRight, CheckCircle2, Moon, Sun } from 'lucide-react';
 import { BrandLogo } from '@/components/BrandLogo';
+import { AvatarUploader } from '@/components/profile/AvatarUploader';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert } from '@/components/ui/feedback';
@@ -467,6 +468,20 @@ export function TrainerOnboardingPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleFinish} className="space-y-4">
+            {profile && (
+              <div className="space-y-1.5">
+                <Label>Profile photo (optional)</Label>
+                <AvatarUploader
+                  userId={profile.id}
+                  name={fullName.trim() || profile.full_name}
+                  avatarUrl={profile.avatar_url}
+                  size="lg"
+                  onUpdated={async () => {
+                    await refreshProfile();
+                  }}
+                />
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="onb-name">Display name</Label>
               <Input

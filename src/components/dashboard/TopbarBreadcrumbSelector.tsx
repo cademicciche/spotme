@@ -47,12 +47,18 @@ function MonogramBadge({
   avatarUrl?: string | null;
   size?: 'xs' | 'sm';
 }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  useEffect(() => {
+    setFailedUrl(null);
+  }, [avatarUrl]);
+
   const dims = size === 'xs' ? 'size-5 text-[9px]' : 'size-6 text-[10px]';
-  if (avatarUrl) {
+  if (avatarUrl && failedUrl !== avatarUrl) {
     return (
       <img
         src={avatarUrl}
         alt={label}
+        onError={() => setFailedUrl(avatarUrl)}
         className={cn('shrink-0 rounded-full object-cover ring-1 ring-border', dims)}
       />
     );

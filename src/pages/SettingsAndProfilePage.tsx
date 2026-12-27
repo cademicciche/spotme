@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogOut, Moon, Save, Smartphone, Sun } from 'lucide-react';
+import { AvatarUploader } from '@/components/profile/AvatarUploader';
 import { PwaInstallGuide } from '@/components/pwa/PwaInstallGuide';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { PageHeader, UserAvatar } from '@/components/ui/feedback';
+import { PageHeader } from '@/components/ui/feedback';
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useTheme } from '@/hooks/useTheme';
@@ -59,12 +60,7 @@ export function SettingsAndProfilePage() {
 
       <Card>
         <CardHeader>
-          <div className="flex items-center gap-3.5">
-            <UserAvatar
-              name={profile?.full_name ?? 'User'}
-              avatarUrl={profile?.avatar_url}
-              size="lg"
-            />
+          <div className="space-y-4">
             <div>
               <div className="flex items-center gap-2">
                 <CardTitle>{profile?.full_name}</CardTitle>
@@ -72,6 +68,16 @@ export function SettingsAndProfilePage() {
               </div>
               <CardDescription>{profile?.email}</CardDescription>
             </div>
+            {profile && (
+              <AvatarUploader
+                userId={profile.id}
+                name={profile.full_name}
+                avatarUrl={profile.avatar_url}
+                onUpdated={async () => {
+                  await refreshProfile();
+                }}
+              />
+            )}
           </div>
         </CardHeader>
         <CardContent>
