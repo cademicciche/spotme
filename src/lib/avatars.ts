@@ -1,9 +1,12 @@
+import { supabase } from '@/lib/supabase';
+
 export const AVATAR_BUCKET = 'avatars';
 export const AVATAR_CACHE_CONTROL = '31536000';
 export const AVATAR_OUTPUT_SIZE = 512;
 export const AVATAR_MAX_INPUT_BYTES = 10 * 1024 * 1024; // 10 MiB raw phone photo
 export const AVATAR_MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MiB (matches bucket file_size_limit)
 export const AVATAR_ACCEPT_ATTR = 'image/jpeg,image/png,image/webp';
+const AVATAR_LIST_PAGE_SIZE = 100;
 
 const ALLOWED_INPUT_MIME_TYPES = new Set([
   'image/jpeg',
@@ -237,4 +240,65 @@ export async function processAvatarImage(
   } finally {
     cleanup();
   }
+}
+
+async function collectAvatarObjectPaths(prefix: string): Promise<string[]> {
+  const paths: string[] = [];
+  let offset = 0;
+
+  while (true) {
+    const { data, error } = await supabase.storage.from(AVATAR_BUCKET).list(prefix, {
+      limit: AVATAR_LIST_PAGE_SIZE,
+      offset,
+      sortBy: { column: 'name', order: 'asc' },
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Failed to list stored avatar files.');
+    }
+
+    const entries = data ?? [];
+    if (entries.length === 0) break;
+
+    for (const entry of entries) {
+      if (!entry.name) continue;
+      const fullPath = `${prefix}/${entry.name}`;
+      if (entry.id === null) {
+        const nested = await collectAvatarObjectPaths(fullPath);
+        paths.push(...nested);
+      } else {
+        paths.push(fullPath);
+      }
+    }
+
+    if (entries.length < AVATAR_LIST_PAGE_SIZE) break;
+    offset += AVATAR_LIST_PAGE_SIZE;
+  }
+
+  return paths;
+}
+
+/**
+ * Permanently delete every file in the user's avatars storage folder via the Storage API.
+ */
+export async function deleteAllUserAvatars(
+  userId: string,
+  currentAvatarUrl?: string | null
+): Promise<number> {
+  const pathSet = new Set<string>(await collectAvatarObjectPaths(userId));
+  const currentPath = extractAvatarStoragePath(currentAvatarUrl);
+  if (currentPath && currentPath.startsWith(`${userId}/`)) {
+    pathSet.add(currentPath);
+  }
+
+  const allPaths = Array.from(pathSet);
+  for (let i = 0; i < allPaths.length; i += AVATAR_LIST_PAGE_SIZE) {
+    const batch = allPaths.slice(i, i + AVATAR_LIST_PAGE_SIZE);
+    const { error } = await supabase.storage.from(AVATAR_BUCKET).remove(batch);
+    if (error) {
+      throw new Error(error.message || 'Failed to delete stored avatar files.');
+    }
+  }
+
+  return allPaths.length;
 }

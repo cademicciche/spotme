@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ChevronRight,
   Clock,
   Mail,
   RefreshCw,
   Search,
+  Unlink,
   UserPlus,
   Users,
   XCircle,
@@ -13,6 +14,14 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { EmptyState, ErrorState, PageHeader, Skeleton, UserAvatar } from '@/components/ui/feedback';
 import { Input, NativeSelect } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs-switch';
@@ -23,7 +32,7 @@ import {
 } from '@/features/invitations/InviteClientDialog';
 import { getAppOrigin } from '@/lib/supabase';
 import { useClientInvitationsStore, useTrainerClientsStore } from '@/stores';
-import type { ClientInvitation, InvitationStatus } from '@/types/database';
+import type { ClientInvitation, InvitationStatus, TrainerClient } from '@/types/database';
 import { formatDistanceToNow } from 'date-fns';
 import { toast } from 'sonner';
 
@@ -38,20 +47,35 @@ function getEffectiveInvitationStatus(inv: ClientInvitation): InvitationStatus {
 
 export function TrainerClientsPage() {
   const { profile } = useAuth();
+  const [searchParams] = useSearchParams();
   const trainerId = profile?.id ?? null;
+
+  const rawStatusParam = searchParams.get('status');
+  const initialStatusFilter =
+    rawStatusParam === 'all' ||
+    rawStatusParam === 'active' ||
+    rawStatusParam === 'paused' ||
+    rawStatusParam === 'ended'
+      ? rawStatusParam
+      : 'active';
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused' | 'ended'>('active');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused' | 'ended'>(
+    initialStatusFilter
+  );
   const [resentLink, setResentLink] = useState<string | null>(null);
+  const [unlinkTarget, setUnlinkTarget] = useState<TrainerClient | null>(null);
 
   const clientIds = useTrainerClientsStore((s) =>
     trainerId ? (s.idsByTrainerId[trainerId] ?? EMPTY_IDS) : EMPTY_IDS
   );
   const clientsById = useTrainerClientsStore((s) => s.byId);
   const clientsLoading = useTrainerClientsStore((s) => s.loading);
+  const clientsSaving = useTrainerClientsStore((s) => s.saving);
   const clientsError = useTrainerClientsStore((s) => s.error);
   const fetchClientsByTrainer = useTrainerClientsStore((s) => s.fetchByTrainer);
+  const updateRelationshipStatus = useTrainerClientsStore((s) => s.updateRelationshipStatus);
 
   const invitationIds = useClientInvitationsStore((s) =>
     trainerId ? (s.idsByTrainerId[trainerId] ?? EMPTY_IDS) : EMPTY_IDS
@@ -95,6 +119,28 @@ export function TrainerClientsPage() {
       toast.success('Invitation revoked');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to revoke invite');
+    }
+  };
+
+  const handleConfirmUnlink = async () => {
+    if (!trainerId || !unlinkTarget) return;
+    try {
+      await updateRelationshipStatus(trainerId, unlinkTarget.client_id, 'ended');
+      toast.success('Client unlinked');
+      setUnlinkTarget(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to unlink client');
+    }
+  };
+
+  const handleResumeClient = async (clientId: string) => {
+    if (!trainerId) return;
+    try {
+      await updateRelationshipStatus(trainerId, clientId, 'active');
+      await fetchClientsByTrainer(trainerId);
+      toast.success('Client link resumed');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to resume client');
     }
   };
 
@@ -198,51 +244,107 @@ export function TrainerClientsPage() {
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {filteredClients.map((rel) => {
                 const c = rel.client;
+                const displayName =
+                  c?.full_name ??
+                  (rel.status === 'paused'
+                    ? 'Paused Client'
+                    : rel.status === 'ended'
+                      ? 'Former Client'
+                      : 'Unknown Client');
+                const isActive = rel.status === 'active';
+
                 return (
-                  <Link key={rel.id} to={`/trainer/clients/${rel.client_id}`} className="group">
-                    <Card className="h-full transition-all hover:border-primary/40 hover:shadow-sm">
-                      <CardContent className="flex h-full flex-col justify-between p-5">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <UserAvatar
-                              name={c?.full_name ?? 'Client'}
-                              avatarUrl={c?.avatar_url}
-                            />
+                  <Card
+                    key={rel.id}
+                    className="h-full transition-all hover:border-primary/40 hover:shadow-sm"
+                  >
+                    <CardContent className="flex h-full flex-col justify-between p-5">
+                      <div className="flex items-start justify-between gap-3">
+                        {isActive ? (
+                          <Link
+                            to={`/trainer/clients/${rel.client_id}`}
+                            className="group flex items-center gap-3 min-w-0"
+                          >
+                            <UserAvatar name={displayName} avatarUrl={c?.avatar_url} />
                             <div className="min-w-0">
                               <p className="truncate font-bold text-foreground group-hover:text-primary">
-                                {c?.full_name ?? 'Unknown Client'}
+                                {displayName}
                               </p>
                               <p className="truncate text-xs text-muted-foreground">{c?.email}</p>
                             </div>
+                          </Link>
+                        ) : (
+                          <div className="flex items-center gap-3 min-w-0">
+                            <UserAvatar name={displayName} avatarUrl={c?.avatar_url} />
+                            <div className="min-w-0">
+                              <p className="truncate font-bold text-foreground">{displayName}</p>
+                              {c?.email && (
+                                <p className="truncate text-xs text-muted-foreground">{c.email}</p>
+                              )}
+                            </div>
                           </div>
-                          <Badge
-                            variant={
-                              rel.status === 'active'
-                                ? 'success'
-                                : rel.status === 'paused'
-                                  ? 'warning'
-                                  : 'outline'
-                            }
-                          >
-                            {rel.status}
-                          </Badge>
-                        </div>
+                        )}
+                        <Badge
+                          variant={
+                            rel.status === 'active'
+                              ? 'success'
+                              : rel.status === 'paused'
+                                ? 'warning'
+                                : 'outline'
+                          }
+                        >
+                          {rel.status}
+                        </Badge>
+                      </div>
 
-                        <p className="mt-3 line-clamp-2 text-xs text-muted-foreground">
-                          {c?.goals || 'No training goals added yet.'}
-                        </p>
+                      <p className="mt-3 line-clamp-2 text-xs text-muted-foreground">
+                        {rel.status === 'paused'
+                          ? 'Link is paused. Resume to restore access or unlink to end the coaching relationship.'
+                          : rel.status === 'ended'
+                            ? 'Client link has ended.'
+                            : c?.goals || 'No training goals added yet.'}
+                      </p>
 
-                        <div className="mt-4 flex items-center justify-between border-t border-card-divider pt-3 text-xs text-muted-foreground-1">
-                          <span>
-                            Linked {formatDistanceToNow(new Date(rel.started_at), { addSuffix: true })}
-                          </span>
-                          <span className="inline-flex items-center font-semibold text-primary">
-                            View <ChevronRight className="h-3.5 w-3.5" />
-                          </span>
+                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-card-divider pt-3 text-xs text-muted-foreground-1">
+                        <span>
+                          {rel.status === 'ended' && rel.ended_at
+                            ? `Ended ${formatDistanceToNow(new Date(rel.ended_at), { addSuffix: true })}`
+                            : `Linked ${formatDistanceToNow(new Date(rel.started_at), { addSuffix: true })}`}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {rel.status === 'paused' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={clientsSaving}
+                              onClick={() => handleResumeClient(rel.client_id)}
+                            >
+                              Resume
+                            </Button>
+                          )}
+                          {rel.status !== 'ended' && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="text-destructive hover:text-destructive"
+                              disabled={clientsSaving}
+                              onClick={() => setUnlinkTarget(rel)}
+                            >
+                              <Unlink className="h-3.5 w-3.5" /> Unlink
+                            </Button>
+                          )}
+                          {isActive && (
+                            <Link
+                              to={`/trainer/clients/${rel.client_id}`}
+                              className="inline-flex items-center font-semibold text-primary hover:underline"
+                            >
+                              View <ChevronRight className="h-3.5 w-3.5" />
+                            </Link>
+                          )}
                         </div>
-                      </CardContent>
-                    </Card>
-                  </Link>
+                      </div>
+                    </CardContent>
+                  </Card>
                 );
               })}
             </div>
@@ -336,6 +438,44 @@ export function TrainerClientsPage() {
       </Tabs>
 
       <InviteClientDialog open={inviteOpen} onOpenChange={setInviteOpen} />
+
+      <Dialog
+        open={Boolean(unlinkTarget)}
+        onOpenChange={(next) => {
+          if (!next && !clientsSaving) setUnlinkTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Unlink client?</DialogTitle>
+            <DialogDescription>
+              Ending your link with{' '}
+              <span className="font-semibold text-foreground">
+                {unlinkTarget?.client?.full_name ?? 'this client'}
+              </span>{' '}
+              immediately revokes your access to their profile, workouts, and schedule. They will
+              keep their own workout history.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setUnlinkTarget(null)}
+              disabled={clientsSaving}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleConfirmUnlink}
+              disabled={clientsSaving}
+            >
+              <Unlink className="h-4 w-4" />
+              {clientsSaving ? 'Unlinking...' : 'Unlink client'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

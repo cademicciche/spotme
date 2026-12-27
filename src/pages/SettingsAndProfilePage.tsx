@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogOut, Moon, Save, Smartphone, Sun } from 'lucide-react';
+import { LogOut, Moon, Save, Smartphone, Sun, Trash2 } from 'lucide-react';
 import { AvatarUploader } from '@/components/profile/AvatarUploader';
+import { DeleteAccountDialog } from '@/components/profile/DeleteAccountDialog';
 import { PwaInstallGuide } from '@/components/pwa/PwaInstallGuide';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,7 +17,7 @@ import type { WeightUnit } from '@/types/database';
 import { toast } from 'sonner';
 
 export function SettingsAndProfilePage() {
-  const { profile, refreshProfile, signOut } = useAuth();
+  const { profile, refreshProfile, signOut, deleteAccount } = useAuth();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
 
@@ -25,6 +26,7 @@ export function SettingsAndProfilePage() {
   const [goals, setGoals] = useState(profile?.goals ?? '');
   const [timezone, setTimezone] = useState(profile?.timezone ?? 'America/New_York');
   const [unit, setUnit] = useState<WeightUnit>(profile?.preferred_unit ?? 'lb');
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const saving = useProfilesStore((s) => s.saving);
   const updateProfile = useProfilesStore((s) => s.updateProfile);
 
@@ -209,6 +211,40 @@ export function SettingsAndProfilePage() {
           <PwaInstallGuide />
         </CardContent>
       </Card>
+
+      {/* Danger Zone: Permanent Account Deletion */}
+      <Card className="border-destructive/30">
+        <CardHeader>
+          <CardTitle className="text-destructive">Delete account</CardTitle>
+          <CardDescription>
+            {profile?.role === 'trainer'
+              ? 'Permanently delete your account, profile photo, workout plans, and coaching data. You must unlink all clients first.'
+              : 'Permanently delete your account, profile photo, workout history, and personal data. This cannot be undone.'}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button variant="destructive" onClick={() => setDeleteDialogOpen(true)}>
+            <Trash2 className="h-4 w-4" /> Delete account
+          </Button>
+        </CardContent>
+      </Card>
+
+      {profile && (
+        <DeleteAccountDialog
+          open={deleteDialogOpen}
+          onOpenChange={setDeleteDialogOpen}
+          profile={profile}
+          onDeleteAccount={deleteAccount}
+          onDeleted={() => {
+            toast.success('Your account and data have been permanently deleted');
+            navigate('/login', { replace: true });
+          }}
+          onManageClients={(statusParam) => {
+            const suffix = statusParam && statusParam !== 'active' ? `?status=${statusParam}` : '';
+            navigate(`/trainer/clients${suffix}`);
+          }}
+        />
+      )}
     </div>
   );
 }

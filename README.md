@@ -57,7 +57,7 @@ Migrations included in `supabase/migrations/`:
 2. `20261226000002_rls_policies.sql` — RLS enabled on every public table enforcing active trainer-client links, trainer-only private notes, and tenant isolation.
 3. `20261226000003_rpc_functions.sql` — Transactional RPCs for single-use SHA-256 hashed invitations, plan assignment, immutable workout prescription snapshots, PR detection, and atomic availability-enforced booking/rescheduling/cancellation.
 
-### 4. Deploy Transactional Email & Reminder Edge Functions
+### 4. Deploy Edge Functions (Transactional Email, Reminders & Account Deletion)
 ```bash
 supabase secrets set \
   RESEND_API_KEY=re_... \
@@ -67,6 +67,7 @@ supabase secrets set \
 
 supabase functions deploy send-transactional-email
 supabase functions deploy process-reminders --no-verify-jwt
+supabase functions deploy delete-account
 ```
 Schedule `process-reminders` every 15 minutes via Supabase Cron (`pg_cron` + `pg_net`) passing header `x-cron-secret: <CRON_SECRET>` to deliver deduplicated 24-hour and 1-hour appointment reminders.
 

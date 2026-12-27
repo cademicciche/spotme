@@ -375,7 +375,7 @@ begin
   assert v_visible_count = 0, 'Deleted plan must be removed from workout_plans';
   select count(*) into v_visible_count from public.plan_versions where plan_id = v_plan_id;
   assert v_visible_count = 0, 'Deleted plan must remove all plan_versions';
-  select count(*) into v_visible_count from public.plan_days where plan_version_id = v_version_id;
+  select count(*) into v_visible_count from public.plan_days where plan_version_id = v_ver_id;
   assert v_visible_count = 0, 'Deleted plan must remove all plan_days';
   select count(*) into v_visible_count from public.plan_assignments where plan_id = v_plan_id;
   assert v_visible_count = 0, 'Deleted plan must remove all plan_assignments';
@@ -462,6 +462,154 @@ begin
   assert v_count = 0, 'Owner must be able to delete their own avatar object';
 
   perform pg_temp.reset_admin();
+end $$;
+
+-- ============================================================================
+-- TEST 8: Complete account deletion & trainer linked-client guard
+-- ============================================================================
+do $$
+declare
+  v_status jsonb;
+  v_failed boolean := false;
+  v_ex_id uuid;
+  v_plan_id uuid;
+  v_ver_id uuid;
+  v_day_id uuid;
+  v_count int;
+begin
+  -- Authenticated users must NOT be able to call purge_user_database_data directly
+  perform pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+  begin
+    perform public.purge_user_database_data('11111111-1111-4111-8111-111111111111');
+  exception when insufficient_privilege then
+    v_failed := true;
+  end;
+  assert v_failed, 'Authenticated users must not be allowed to execute purge_user_database_data';
+
+  -- Re-link Trainer A and Client A as active, and seed trainer-owned data including a custom exercise used in a plan
+  perform pg_temp.reset_admin();
+  update public.trainer_clients
+  set status = 'active', ended_at = null
+  where trainer_id = '11111111-1111-4111-8111-111111111111'
+    and client_id = '33333333-3333-4333-8333-333333333333';
+
+  perform pg_temp.act_as('11111111-1111-4111-8111-111111111111');
+
+  insert into public.exercises (owner_trainer_id, name, equipment, exercise_type, measurement_type)
+  values ('11111111-1111-4111-8111-111111111111', 'Coach Custom Press', 'barbell', 'strength', 'weight_reps')
+  returning id into v_ex_id;
+
+  insert into public.workout_plans (trainer_id, name)
+  values ('11111111-1111-4111-8111-111111111111', 'Coach Deletion Plan')
+  returning id into v_plan_id;
+
+  insert into public.plan_versions (plan_id, version_number, created_by)
+  values (v_plan_id, 1, '11111111-1111-4111-8111-111111111111')
+  returning id into v_ver_id;
+
+  insert into public.plan_days (plan_version_id, week_number, day_order, name)
+  values (v_ver_id, 1, 0, 'Day 1')
+  returning id into v_day_id;
+
+  insert into public.plan_exercises (plan_day_id, exercise_id, sort_order, working_sets)
+  values (v_day_id, v_ex_id, 0, 3);
+
+  update public.workout_plans set current_version_id = v_ver_id where id = v_plan_id;
+
+  insert into public.trainer_availability (trainer_id, day_of_week, start_time, end_time)
+  values ('11111111-1111-4111-8111-111111111111', 1, '09:00', '17:00');
+
+  perform public.create_client_invitation('Pending Prospect', 'prospect@spotme.test', v_plan_id, 48);
+
+  -- Active linked client MUST block trainer account deletion
+  v_status := public.get_account_deletion_status();
+  assert (v_status->>'can_delete')::boolean is false, 'Trainer with active client must not be permitted to delete';
+  assert (v_status->>'linked_client_count')::int = 1, 'Expected 1 linked client';
+  assert (v_status->>'active_client_count')::int = 1, 'Expected 1 active client';
+
+  v_failed := false;
+  begin
+    perform public.delete_my_account();
+  exception when sqlstate 'P0001' then
+    v_failed := true;
+  end;
+  assert v_failed, 'delete_my_account must reject trainer with active client';
+
+  -- Paused linked client MUST ALSO block trainer account deletion
+  update public.trainer_clients
+  set status = 'paused'
+  where trainer_id = '11111111-1111-4111-8111-111111111111'
+    and client_id = '33333333-3333-4333-8333-333333333333';
+
+  v_status := public.get_account_deletion_status();
+  assert (v_status->>'can_delete')::boolean is false, 'Trainer with paused client must not be permitted to delete';
+  assert (v_status->>'paused_client_count')::int = 1, 'Expected 1 paused client';
+
+  v_failed := false;
+  begin
+    perform public.delete_my_account();
+  exception when sqlstate 'P0001' then
+    v_failed := true;
+  end;
+  assert v_failed, 'delete_my_account must reject trainer with paused client';
+
+  -- Once Trainer A unlinks all clients (status = 'ended'), deletion succeeds and wipes all trainer data
+  update public.trainer_clients
+  set status = 'ended', ended_at = now()
+  where trainer_id = '11111111-1111-4111-8111-111111111111'
+    and client_id = '33333333-3333-4333-8333-333333333333';
+
+  v_status := public.get_account_deletion_status();
+  assert (v_status->>'can_delete')::boolean is true, 'Trainer with all clients unlinked must be permitted to delete';
+  assert (v_status->>'linked_client_count')::int = 0, 'Expected 0 linked clients';
+
+  perform public.delete_my_account();
+  perform pg_temp.reset_admin();
+
+  select count(*) into v_count from auth.users where id = '11111111-1111-4111-8111-111111111111';
+  assert v_count = 0, 'Deleted trainer must be removed from auth.users';
+  select count(*) into v_count from public.profiles where id = '11111111-1111-4111-8111-111111111111';
+  assert v_count = 0, 'Deleted trainer must be removed from profiles';
+  select count(*) into v_count from public.workout_plans where trainer_id = '11111111-1111-4111-8111-111111111111';
+  assert v_count = 0, 'Deleted trainer workout_plans must be wiped';
+  select count(*) into v_count from public.exercises where owner_trainer_id = '11111111-1111-4111-8111-111111111111';
+  assert v_count = 0, 'Deleted trainer custom exercises must be wiped';
+  select count(*) into v_count from public.trainer_availability where trainer_id = '11111111-1111-4111-8111-111111111111';
+  assert v_count = 0, 'Deleted trainer availability must be wiped';
+  select count(*) into v_count from public.trainer_booking_settings where trainer_id = '11111111-1111-4111-8111-111111111111';
+  assert v_count = 0, 'Deleted trainer booking settings must be wiped';
+  select count(*) into v_count from public.client_invitations where trainer_id = '11111111-1111-4111-8111-111111111111';
+  assert v_count = 0, 'Deleted trainer invitations must be wiped';
+  select count(*) into v_count from public.email_outbox where lower(recipient_email) = 'trainer.a@spotme.test' or lower(recipient_email) = 'prospect@spotme.test';
+  assert v_count = 0, 'Deleted trainer email_outbox records must be wiped';
+  select count(*) into v_count from public.trainer_notes where trainer_id = '11111111-1111-4111-8111-111111111111';
+  assert v_count = 0, 'Deleted trainer notes must be wiped';
+  select count(*) into v_count from public.notifications where user_id = '11111111-1111-4111-8111-111111111111';
+  assert v_count = 0, 'Deleted trainer notifications must be wiped';
+
+  -- Client A can delete their account and have all their data wiped
+  perform pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+  insert into public.bodyweight_logs (client_id, weight_kg, notes)
+  values ('33333333-3333-4333-8333-333333333333', 75.5, 'Morning weigh-in');
+
+  v_status := public.get_account_deletion_status();
+  assert (v_status->>'can_delete')::boolean is true, 'Client must be permitted to delete their account';
+
+  perform public.delete_my_account();
+  perform pg_temp.reset_admin();
+
+  select count(*) into v_count from auth.users where id = '33333333-3333-4333-8333-333333333333';
+  assert v_count = 0, 'Deleted client must be removed from auth.users';
+  select count(*) into v_count from public.profiles where id = '33333333-3333-4333-8333-333333333333';
+  assert v_count = 0, 'Deleted client must be removed from profiles';
+  select count(*) into v_count from public.bodyweight_logs where client_id = '33333333-3333-4333-8333-333333333333';
+  assert v_count = 0, 'Deleted client bodyweight_logs must be wiped';
+  select count(*) into v_count from public.workout_sessions where client_id = '33333333-3333-4333-8333-333333333333';
+  assert v_count = 0, 'Deleted client workout_sessions must be wiped';
+  select count(*) into v_count from public.notifications where user_id = '33333333-3333-4333-8333-333333333333';
+  assert v_count = 0, 'Deleted client notifications must be wiped';
+  select count(*) into v_count from public.email_outbox where lower(recipient_email) = 'client.a@spotme.test';
+  assert v_count = 0, 'Deleted client email_outbox records must be wiped';
 end $$;
 
 rollback;

@@ -7,6 +7,8 @@ import {
   type ReactNode,
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
+import { deleteUserAccount } from '@/lib/accountDeletion';
+import { clearOfflineQueue } from '@/lib/offlineQueue';
 import { getAppOrigin, isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { detectBrowserTimezone } from '@/lib/timezone';
 import { resetAllStores, useProfilesStore } from '@/stores';
@@ -34,6 +36,7 @@ interface AuthContextValue {
   requestPasswordReset: (email: string) => Promise<{ error: Error | null }>;
   updatePassword: (password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -190,6 +193,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     resetAllStores();
   };
 
+  const deleteAccount = async () => {
+    const activeUserId = session?.user?.id ?? profile?.id;
+    if (!activeUserId) {
+      throw new Error('You must be signed in to delete your account.');
+    }
+
+    await deleteUserAccount({
+      userId: activeUserId,
+      avatarUrl: profile?.avatar_url,
+    });
+
+    clearOfflineQueue();
+    try {
+      await supabase.auth.signOut({ scope: 'local' });
+    } catch {
+      // Server session is already invalidated once auth.users is removed
+    }
+    setSession(null);
+    resetAllStores();
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -205,6 +229,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         requestPasswordReset,
         updatePassword,
         signOut,
+        deleteAccount,
       }}
     >
       {children}

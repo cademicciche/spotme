@@ -63,6 +63,10 @@ export function removeSessionFromOfflineQueue(sessionId: string): QueuedSetUpdat
   return next;
 }
 
+export function clearOfflineQueue(): void {
+  saveOfflineQueue([]);
+}
+
 export async function flushOfflineQueue(): Promise<{ synced: number; remaining: number }> {
   const queue = loadOfflineQueue();
   if (queue.length === 0) return { synced: 0, remaining: 0 };
